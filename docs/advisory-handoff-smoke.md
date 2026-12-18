@@ -38,3 +38,14 @@ The digest detects differences when compared against an independently retained
 copy; it is not a signature. Do not put raw ledgers, credentials, or real
 identities in these files. Genuine provider-authenticated evidence and
 production enforcement remain outside this runner.
+
+## Issue #13: offline rollback rehearsal
+
+Run `python3 -B tests/rehearse_advisory_rollback.py <reviewed> <later> <receipt>`.
+The receipt must be created by `replay_advisory_audit.py` at the same runner
+revision. The rehearsal verifies it, records that synthetic-only proof blocks
+promotion, invalidates the stale review, and traces the kill switch from
+advisory to disabled and back to advisory. No branch setting is read or changed.
+This is a dry run, not evidence that a live kill switch works. An approved live
+pilot must independently rehearse rollback and prove that existing branch
+controls remain intact before the owner considers enforcement.
