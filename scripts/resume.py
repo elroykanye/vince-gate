@@ -19,6 +19,7 @@ Exit codes: 0 sufficient, 1 gaps found, 2 no ledger.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -108,13 +109,18 @@ def main(argv=None) -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--task", help="task directory containing verification-ledger.md")
     g.add_argument("--root", help="task root; picks the most recently touched active task")
-    ap.add_argument("--check", action="store_true", help="sufficiency verdict only")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true", help="portable, redacted handoff status")
+    mode.add_argument("--check", action="store_true", help="sufficiency verdict only")
     args = ap.parse_args(argv)
 
     task = Path(args.task).expanduser().resolve() if args.task else \
         find_task(Path(args.root).expanduser().resolve())
     if not task or not (task / "verification-ledger.md").is_file():
-        print("error: no verification-ledger.md found", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"schema_version": 1, "status": "missing_ledger"}))
+        else:
+            print("error: no verification-ledger.md found", file=sys.stderr)
         return 2
 
     a = analyse(task)
@@ -122,6 +128,19 @@ def main(argv=None) -> int:
     done = [r for r in rows if r["status"].startswith(PROVEN)]
     open_ = [r for r in rows if not r["status"].startswith(PROVEN)]
     live = [r for r in res if r["torn_down"] not in ("yes", "y", "done", "removed")]
+
+    if args.json:
+        verdict = header_value(a["text"], "Reviewer verdict")
+        match = re.fullmatch(r"(PASS|FAIL)(?:\s*\([^\n]*\))?", verdict, re.I)
+        print(json.dumps({
+            "schema_version": 1,
+            "status": "incomplete" if gaps else "resumable",
+            "criteria_total": len(rows),
+            "criteria_proven": len(done),
+            "gap_count": len(gaps),
+            "recorded_review": match[1].upper() if match else None,
+        }, sort_keys=True))
+        return 1 if gaps else 0
 
     if not args.check:
         print(f"RESUME BRIEFING - {task.name}")
