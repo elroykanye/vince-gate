@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "fixture_only": true,
+  "repository": "synthetic:example",
+  "candidate": "4f347ec1bc75bccb251605a55c6965ad8b4f7746",
+  "later_candidate": "4cb572981c756caa6e5a7aec5cb221367208de4a",
+  "identities": {
+    "implementer": "synthetic:implementer",
+    "reviewer": "synthetic:reviewer"
+  },
+  "expected": {
+    "same_commit": "accepted",
+    "later_commit": "candidate_mismatch",
+    "self_review": "self_review",
+    "unverified_reviewer": "unverified_identity",
+    "missing_review": "reviewer_mismatch"
+  }
+}
