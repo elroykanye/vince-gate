@@ -29,3 +29,33 @@ class GitHubAdvisoryTests(TestCase):
         for name, overrides, expected in cases:
             with self.subTest(case=name):
                 self.assertEqual(github_review_status(**(args | overrides)), expected)
+
+    def test_snapshot_disallows_cherry_picking_stale_approval(self):
+        from scripts.github_advisory import github_current_review_status
+
+        head = "a" * 40
+        pull = ProviderRecord(1, 2, {"head": {"sha": head}})
+        approved = ProviderRecord(1, 2, {
+            "id": 7, "user": {"id": 22}, "state": "APPROVED", "commit_id": head,
+            "submitted_at": "2026-12-18T12:30:00Z",
+        })
+        newer = replace(approved, body=approved.body | {
+            "id": 8, "state": "CHANGES_REQUESTED", "submitted_at": "2026-12-18T12:31:00Z",
+        })
+        params = dict(pull=pull, assigned_reviewer_id=22, repository_id=1,
+                      pull_number=2, implementer_ids=frozenset({11}))
+        cases = (
+            ((approved,), "accepted"),
+            ((newer, approved), "review_not_passed"),
+            ((approved, newer), "review_not_passed"),
+            (None, "unverified_review_snapshot"),
+            ((), "missing_assigned_review"),
+            ((approved, approved), "unverified_review_snapshot"),
+            ((approved, replace(newer, repository_id=3)), "scope_mismatch"),
+            ((approved, replace(newer, body=newer.body | {
+                "submitted_at": approved.body["submitted_at"],
+            })), "ambiguous_latest_review"),
+        )
+        for records, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(github_current_review_status(complete_reviews=records, **params), expected)

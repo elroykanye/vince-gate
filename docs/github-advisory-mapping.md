@@ -26,3 +26,14 @@ Fail closed if any of these prerequisites cannot be demonstrated. No provider
 interaction was performed for this fixture.
 
 Run `python3 -B -m unittest tests.test_github_advisory -v`.
+
+Use `github_current_review_status` at the future trusted adapter boundary, not
+the single-record helper. It requires a complete authenticated snapshot of
+`GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews` and the assigned reviewer
+ID from a trusted assignment record. Follow all pagination; pass no snapshot
+on timeout, ambiguous pagination, or failed scope/freshness checks. The mapper
+selects the latest submitted review, blocks timestamp ties, and never falls
+back to an older approval after changes requested. This conservative policy also
+fails closed when an undecidable pending or malformed assigned review appears.
+Complete snapshot retrieval is still unimplemented; never pass a subset as a
+complete snapshot.
