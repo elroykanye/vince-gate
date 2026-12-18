@@ -109,3 +109,14 @@ python3 -B tests/smoke_advisory_handoff.py 4f347ec1bc75bccb251605a55c6965ad8b4f7
 Compare the output against
 [`tests/fixtures/advisory-handoff/v1.json`](../tests/fixtures/advisory-handoff/v1.json).
 No provider access, install, push, release or branch-protection change is needed.
+
+### V1 local format prototype (#10)
+
+`scripts/evidence_envelope.py` now freezes the local version-one core:
+exact repo/base/candidate/policy, required check outcomes and independently
+verified artifact digests. Output bytes are deterministically encoded.
+`tests/test_evidence_envelope.py` covers ordering and the negative contract.
+Actor, run, tier and verdict remain in the separate advisory/provider review
+boundary (#11); a caller must bind that trusted review and the verified artifact
+bytes to the same candidate. Hash equality alone is not provenance. The
+prototype is not integrated in the legacy ledger or any host approval flow.
