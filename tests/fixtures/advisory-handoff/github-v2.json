@@ -1,0 +1,13 @@
+{
+  "fixture_only": true,
+  "repository_id": 1234,
+  "pull_number": 17,
+  "implementer_ids": [101, 102],
+  "pull": {"head": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+  "review": {
+    "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "state": "APPROVED",
+    "user": {"id": 201},
+    "body": "Synthetic fixture. Text does not establish authority."
+  }
+}
