@@ -310,14 +310,15 @@ def main(argv: list[str] | None = None) -> int:
     archive.set_defaults(func=cmd_archive_task)
 
     dashboard = sub.add_parser("dashboard", help="serve an advisory read-only local dashboard")
-    dashboard.add_argument("--workspace", type=Path, required=True, help="workspace containing .vince/tasks")
+    dashboard.add_argument("--workspace", type=Path, required=True, action="append", help="allowlisted workspace containing .vince/tasks; repeat to enable switching")
+    dashboard.add_argument("--workspace-label", action="append", help="optional privacy-safe label; provide one per workspace")
     dashboard.add_argument("--port", type=int, default=8765, help="loopback port (0 selects an available port)")
     dashboard.add_argument("--open", action="store_true", help="open the dashboard in a browser")
     def run_dashboard(args):
         from dashboard import serve
         if not 0 <= args.port <= 65535:
             parser.error("port must be between 0 and 65535")
-        return serve(args.workspace.expanduser().resolve(), args.port, args.open)
+        return serve([path.expanduser().resolve() for path in args.workspace], args.port, args.open, args.workspace_label)
     dashboard.set_defaults(func=run_dashboard)
 
     args = parser.parse_args(argv)

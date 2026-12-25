@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import resume
 
@@ -141,35 +141,65 @@ def model(workspace: Path, key: bytes) -> dict:
     return result
 
 
-HTML = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vince dashboard</title><style>
-:root{font:16px system-ui;color:#172337;background:#f3f5f9}body{margin:0}header{background:#172337;color:white;padding:1.4rem max(1rem,calc((100% - 1100px)/2))}main{max-width:1100px;margin:auto;padding:1rem}h1{margin:.2rem 0}p{line-height:1.5}.notice{background:#fff7df;border-left:4px solid #9a6c00;padding:.8rem}label{font-weight:600}select,button{font:inherit;padding:.55rem;border:1px solid #8a99aa;border-radius:.4rem;background:white;color:#172337}.layout{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:1rem;margin-top:1rem}.panel{background:white;padding:1rem;border:1px solid #d6deea;border-radius:.6rem;min-width:0}ul{padding:0;list-style:none}li button{width:100%;text-align:left;margin:.2rem 0}button:focus-visible,select:focus-visible{outline:3px solid #2967cf;outline-offset:2px}dt{font-weight:600;margin-top:.8rem}dd{margin:0;overflow-wrap:anywhere}.status{color:#45566b}.criteria li{padding:.5rem;border-bottom:1px solid #dde4ee}@media(max-width:650px){.layout{grid-template-columns:1fr}}
-</style></head><body><header><h1>Vince dashboard</h1><div>Local workspace · advisory view</div></header><main><p class="notice">Recorded verdicts are claims from the ledger, not independently verified or proof of a passing review for a revision.</p><p id="privacy"></p><label for="filter">Filter tasks </label><select id="filter"><option value="all">All</option><option value="resumable">Resumable</option><option value="incomplete">Incomplete</option><option value="error">Unreadable</option></select><p id="message" role="status">Loading workspace…</p><div class="layout"><section class="panel"><h2>Tasks</h2><ul id="tasks"></ul></section><section class="panel" aria-live="polite"><h2>Task detail</h2><div id="detail">Select a task to inspect its recorded status.</div></section></div></main><script>
-let data=[];const list=document.querySelector('#tasks'),detail=document.querySelector('#detail'),message=document.querySelector('#message');function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}function show(t){detail.replaceChildren();detail.append(node('h3',t.label));const dl=document.createElement('dl');for(const [k,v] of [['Status',t.state],['Recorded review',t.recorded_review||'Unavailable'],['Review provenance',t.review_source],['Recorded revision',t.recorded_revision||'Unavailable'],['Revision provenance',t.revision_source],['Timestamp',t.timestamp||'Unavailable'],['Timestamp source',t.timestamp_source],['Resume gaps',t.gap_count??'Unavailable']]){dl.append(node('dt',k),node('dd',String(v)))}detail.append(dl,node('h3','Criteria'));const ul=node('ul','');ul.className='criteria';if(!t.criteria.length)ul.append(node('li','No criteria available.'));for(const c of t.criteria)ul.append(node('li',c.id+' — '+c.status));detail.append(ul)}function render(){list.replaceChildren();let selected=data.filter(t=>document.querySelector('#filter').value==='all'||t.state===document.querySelector('#filter').value);if(!selected.length)list.append(node('li','No tasks match this filter.'));for(const t of selected){const li=document.createElement('li'),b=node('button',t.label+' · '+t.state);b.onclick=()=>show(t);li.append(b);list.append(li)}}document.querySelector('#filter').onchange=render;fetch('/api/status').then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{data=d.tasks;document.querySelector('#privacy').textContent=d.privacy;message.textContent=d.state==='error'?'Workspace records could not be read.':d.state==='empty'?'No task ledgers found in this workspace.':'Select a task to inspect its status.';render()}).catch(()=>{message.textContent='Could not load workspace status.'});
-</script></body></html>'''
+ASSET_ROOT = Path(__file__).resolve().parent.parent / "assets" / "dashboard" / "browser"
 
 
-def serve(workspace: Path, port: int, open_browser: bool = False) -> int:
+def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
+          workspace_labels: list[str] | None = None) -> int:
     if not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_DIRECTORY', 'getuid')) or os.open not in os.supports_dir_fd:
         print('Dashboard requires Linux/POSIX directory and no-follow support.')
         return 2
-    if not workspace.is_dir():
+    workspaces = [workspace] if isinstance(workspace, Path) else workspace
+    if not workspaces or any(not item.is_dir() for item in workspaces):
         print('Workspace is not an accessible directory.')
+        return 2
+    workspaces = [item.resolve() for item in workspaces]
+    if len(set(workspaces)) != len(workspaces):
+        print('Workspace paths must be distinct.')
+        return 2
+    if workspace_labels is not None and (len(workspace_labels) != len(workspaces) or
+            len(set(workspace_labels)) != len(workspace_labels) or
+            any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}', label) for label in workspace_labels)):
+        print('Provide one distinct short workspace label per workspace; paths are not allowed.')
         return 2
     try:
         key = identity_key()
     except OSError:
         print('Cannot access a private dashboard identity key.')
         return 2
+    labels = workspace_labels or [f'Workspace {index}' for index in range(1, len(workspaces) + 1)]
+    choices = [{'id': task_id(key, root, ''), 'label': label}
+               for root, label in zip(workspaces, labels)]
+    allowed = {choice['id']: root for choice, root in zip(choices, workspaces)}
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             # Reject DNS rebinding and paths outside the two fixed routes.
             if self.headers.get('Host') not in {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}:
                 self.send_error(403); return
-            path = urlsplit(self.path).path
-            if path == '/':
-                body, kind = HTML.encode(), 'text/html; charset=utf-8'
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            if path == '/api/workspaces':
+                body, kind = json.dumps({'workspaces': choices}).encode(), 'application/json; charset=utf-8'
             elif path == '/api/status':
-                body, kind = json.dumps(model(workspace, key)).encode(), 'application/json; charset=utf-8'
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                if set(params) - {'workspace'} or len(params.get('workspace', [])) > 1:
+                    self.send_error(400); return
+                selected = params.get('workspace', [choices[0]['id']])[0]
+                if selected not in allowed:
+                    self.send_error(404); return
+                body, kind = json.dumps(model(allowed[selected], key)).encode(), 'application/json; charset=utf-8'
+            elif path == '/' or re.fullmatch(r'/[A-Za-z0-9_.-]+\.(?:js|css)', path):
+                name = 'index.html' if path == '/' else path[1:]
+                asset = ASSET_ROOT / name
+                try:
+                    if asset.is_symlink() or not asset.is_file():
+                        raise FileNotFoundError()
+                    body = asset.read_bytes()
+                except OSError:
+                    self.send_error(404); return
+                kind = ('text/html; charset=utf-8' if name.endswith('.html') else
+                        'text/css; charset=utf-8' if name.endswith('.css') else
+                        'application/javascript; charset=utf-8')
             else:
                 self.send_error(404); return
             self.send_response(200)
@@ -177,7 +207,7 @@ def serve(workspace: Path, port: int, open_browser: bool = False) -> int:
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
             self.end_headers(); self.wfile.write(body)
         def log_message(self, *args):
             pass

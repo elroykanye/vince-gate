@@ -132,6 +132,58 @@ class DashboardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, mock.patch.object(dashboard.os, 'supports_dir_fd', set()):
             self.assertEqual(dashboard.serve(Path(td), 0), 2)
 
+    def test_bundled_ui_uses_local_assets_only(self):
+        import re
+        html = (dashboard.ASSET_ROOT / 'index.html').read_text(encoding='utf-8')
+        self.assertNotIn('<script>', html)
+        self.assertNotRegex(html, r"(?:src|href)=[\"']https?://")
+        assets = re.findall(r"(?:src|href)=[\"']([^\"']+)", html)
+        scripts_and_styles = [name for name in assets if name.endswith(('.js', '.css'))]
+        self.assertTrue(any(name.endswith('.js') for name in scripts_and_styles))
+        self.assertTrue(any(name.endswith('.css') for name in scripts_and_styles))
+        for name in scripts_and_styles:
+            self.assertRegex(name, r'^[A-Za-z0-9_.-]+$')
+            self.assertTrue((dashboard.ASSET_ROOT / name).is_file())
+
+    def test_package_includes_dashboard_without_node_modules(self):
+        import package_plugin
+        root = Path(__file__).resolve().parents[1]
+        files = package_plugin.entries(root)
+        self.assertIn('assets/dashboard/browser/index.html', files)
+        self.assertTrue(any(name.startswith('assets/dashboard/browser/main-') and name.endswith('.js') for name in files))
+        self.assertFalse(any('node_modules/' in name for name in files))
+
+    def test_workspace_selector_only_exposes_explicit_allowlist(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); first = root / 'first'; second = root / 'second'; hidden = root / 'hidden'
+            for workspace in (first, second, hidden):
+                (workspace / '.vince/tasks/active/task').mkdir(parents=True)
+            (second / '.vince/tasks/active/task/verification-ledger.md').write_text('Reviewer verdict: PASS\n')
+            (hidden / '.vince/tasks/active/task/verification-ledger.md').write_text('Reviewer verdict: FAIL\n')
+            p = subprocess.Popen([sys.executable, str(SCRIPT), 'dashboard', '--workspace', str(first),
+                                  '--workspace', str(second), '--workspace-label', 'Studio', '--workspace-label', 'Archive', '--port', '0'], stdout=subprocess.PIPE, text=True,
+                                 env={**os.environ, 'XDG_STATE_HOME': td})
+            try:
+                url = p.stdout.readline().split()[2]
+                with urllib.request.urlopen(url+'api/workspaces', timeout=3) as response:
+                    choices = json.load(response)['workspaces']
+                self.assertEqual(len(choices), 2)
+                self.assertEqual([c['label'] for c in choices], ['Studio', 'Archive'])
+                self.assertNotIn(str(root), json.dumps(choices))
+                with urllib.request.urlopen(url+'api/status?workspace='+choices[1]['id'], timeout=3) as response:
+                    self.assertEqual(json.load(response)['tasks'][0]['recorded_review'], 'PASS')
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(url+'api/status?workspace='+str(hidden))
+                self.assertEqual(ctx.exception.code, 404)
+            finally:
+                p.terminate(); p.wait(timeout=3); p.stdout.close()
+
+    def test_workspace_labels_reject_paths_duplicates_and_wrong_count(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for labels in (['/private/path'], ['one', 'two'], ['<script>']):
+                self.assertEqual(dashboard.serve(root, 0, False, labels), 2)
+
     def test_real_cli_http_and_stop(self):
         with tempfile.TemporaryDirectory() as td:
             p = subprocess.Popen([sys.executable, str(SCRIPT), 'dashboard', '--workspace', td, '--port', '0'], stdout=subprocess.PIPE, text=True, env={**os.environ, 'XDG_STATE_HOME': td})
@@ -139,6 +191,13 @@ class DashboardTests(unittest.TestCase):
                 line = p.stdout.readline(); url = line.split()[2]
                 with urllib.request.urlopen(url+'api/status', timeout=3) as response:
                     self.assertEqual(json.load(response)['state'], 'empty')
+                with urllib.request.urlopen(url, timeout=3) as response:
+                    page = response.read().decode('utf-8')
+                    self.assertIn("script-src 'self'", response.headers['Content-Security-Policy'])
+                import re
+                for asset in re.findall(r'(?:src|href)="([^"]+\.(?:js|css))"', page):
+                    with urllib.request.urlopen(url+asset, timeout=3) as response:
+                        self.assertEqual(response.status, 200)
                 req = urllib.request.Request(url, headers={'Host':'attacker.example'})
                 with self.assertRaises(urllib.error.HTTPError) as ctx: urllib.request.urlopen(req)
                 self.assertEqual(ctx.exception.code, 403)
