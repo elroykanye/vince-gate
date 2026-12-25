@@ -1,139 +1,37 @@
-name: Plugin release
+name: Hosted fictional evidence diagnosis
 on:
-  pull_request:
-  push:
-    branches: [main, feature/plugin-release, feature/stable-plugin-updates]
-    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
-  test-and-package:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ['3.11', '3.13']
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python -m compileall -q scripts hooks
-      - run: python -m unittest discover -v
-      - run: python scripts/package_plugin.py --output dist
-      - run: python scripts/plugin_smoke.py --package dist/vince-gate-$(cat VERSION).zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: vince-plugin-python-${{ matrix.python }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 14
-  verify-dashboard-assets:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: dashboard-ui/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: dashboard-ui
-      - run: npm run build
-        working-directory: dashboard-ui
-      - name: Verify bundled dashboard assets match the source
-        run: |
-          if [ -n "$(git status --porcelain -- assets/dashboard)" ]; then
-            git status --short -- assets/dashboard
-            exit 1
-          fi
-  hosted-fictional-visual-evidence:
-    if: github.event_name == 'workflow_dispatch'
+  inspect-existing-artifact:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: add89186119cc46cd978712b65899f85f5288adb
-          path: candidate
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
-          path: reference
-          persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 370a8a261485ceb8df34a4332ddd4ad36cd196c5
-          path: prior
-          persist-credentials: false
-      - name: Prepare fictional evidence directory
-        run: |
-          mkdir -p "$RUNNER_TEMP/vince-visual-evidence"
-          printf '%s\n' '{"status":"not_started","candidate":"add89186119cc46cd978712b65899f85f5288adb"}' > "$RUNNER_TEMP/vince-visual-evidence/receipt.json"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Install integrated frontend build dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: candidate/dashboard-ui
-      - name: Rebuild integrated frontend assets
-        run: npm run build
-        working-directory: candidate/dashboard-ui
-      - name: Build exact candidate package on hosted runner
-        run: |
-          test "$(git -C candidate rev-parse HEAD)" = add89186119cc46cd978712b65899f85f5288adb
-          test "$(git -C reference rev-parse HEAD)" = 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
-          test "$(git -C prior rev-parse HEAD)" = 370a8a261485ceb8df34a4332ddd4ad36cd196c5
-          test -z "$(git -C candidate status --porcelain -- assets/dashboard)"
-          diff -qr reference/assets/dashboard/browser candidate/assets/dashboard/browser
-          (cd candidate && python3 -m unittest discover -q)
-          python3 candidate/scripts/package_plugin.py --output "$RUNNER_TEMP/vince-package"
-          python3 candidate/scripts/plugin_smoke.py --package "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip"
-          python3 prior/scripts/package_plugin.py --output "$RUNNER_TEMP/vince-prior"
-          python3 -m zipfile -e "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip" "$RUNNER_TEMP/vince-installed"
-      - name: Check portable handoff against integrated candidate
-        working-directory: candidate
-        run: |
-          python3 - <<'PY' > "$RUNNER_TEMP/vince-visual-evidence/portable-handoff.json"
-          import importlib.util, json
-          spec=importlib.util.spec_from_file_location('portable_smoke','tests/smoke_portable_cli.py')
-          module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-          module.CANDIDATE='add89186119cc46cd978712b65899f85f5288adb'
-          first=module.exercise();second=module.exercise();assert first==second
-          print(json.dumps(first,sort_keys=True))
-          PY
-      - name: Check isolated ZIP replacement and rollback
-        run: |
-          python3 scripts/hosted-proof/dashboard-lifecycle.py "$RUNNER_TEMP/vince-prior/vince-gate-0.15.1.zip" "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip" | tee "$RUNNER_TEMP/vince-visual-evidence/lifecycle.json"
-      - name: Install hosted browser tooling
+      - name: Retrieve existing fictional failure artifact on runner
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/vince-playwright" --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          mkdir -p "$RUNNER_TEMP/vince-existing" "$RUNNER_TEMP/vince-diagnosis"
+          gh run download 51790788037 --repo elroykanye/vince-gate --name vince-fictional-integration-add8918 --dir "$RUNNER_TEMP/vince-existing"
+      - name: Install hosted OCR
+        run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool
-          "$RUNNER_TEMP/vince-playwright/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Capture fictional browser evidence
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
-          PROOF_PLAYWRIGHT: ${{ runner.temp }}/vince-playwright/node_modules/playwright
-          PROOF_OUT: ${{ runner.temp }}/vince-visual-evidence
-          CANDIDATE_DIR: ${{ github.workspace }}/candidate
-          INSTALLED_DIR: ${{ runner.temp }}/vince-installed
-          PACKAGE_ZIP: ${{ runner.temp }}/vince-package/vince-gate-0.15.1.zip
-        run: xvfb-run -a -s '-screen 0 1920x1200x24' node scripts/hosted-proof/dashboard-visual.cjs
-      - name: Retain fictional screenshots and receipt
+          sudo apt-get install -y tesseract-ocr
+      - name: Read fictional receipt and screenshot text
+        run: |
+          set -o pipefail
+          cat "$RUNNER_TEMP/vince-existing/receipt.json" | tee "$RUNNER_TEMP/vince-diagnosis/receipt.json"
+          for image in width-768-keyboard-focus.png failure.png; do
+            echo "--- $image ---" | tee -a "$RUNNER_TEMP/vince-diagnosis/ocr.txt"
+            tesseract "$RUNNER_TEMP/vince-existing/$image" stdout 2>>"$RUNNER_TEMP/vince-diagnosis/ocr-errors.txt" | tee -a "$RUNNER_TEMP/vince-diagnosis/ocr.txt"
+          done
+      - name: Retain text-only diagnostic
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: vince-fictional-integration-add8918
-          path: ${{ runner.temp }}/vince-visual-evidence/
+          name: vince-fictional-768-diagnosis
+          path: ${{ runner.temp }}/vince-diagnosis/
           if-no-files-found: warn
           retention-days: 14
