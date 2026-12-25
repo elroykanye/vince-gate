@@ -49,3 +49,53 @@ jobs:
             git status --short -- assets/dashboard
             exit 1
           fi
+  hosted-fictional-visual-evidence:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          path: candidate
+          persist-credentials: false
+      - name: Prepare fictional evidence directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/vince-visual-evidence"
+          printf '%s\n' '{"status":"not_started","candidate":"2c54a934a2b1ae827103b2c033bb7d78c9f63b2f"}' > "$RUNNER_TEMP/vince-visual-evidence/receipt.json"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build exact candidate package on hosted runner
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          python3 candidate/scripts/package_plugin.py --output "$RUNNER_TEMP/vince-package"
+          python3 -m zipfile -e "$RUNNER_TEMP/vince-package/vince-gate-0.16.0.zip" "$RUNNER_TEMP/vince-installed"
+      - name: Install hosted browser tooling
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/vince-playwright" --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool
+          "$RUNNER_TEMP/vince-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Capture fictional browser evidence
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
+          PROOF_PLAYWRIGHT: ${{ runner.temp }}/vince-playwright/node_modules/playwright
+          PROOF_OUT: ${{ runner.temp }}/vince-visual-evidence
+          CANDIDATE_DIR: ${{ github.workspace }}/candidate
+          INSTALLED_DIR: ${{ runner.temp }}/vince-installed
+          PACKAGE_ZIP: ${{ runner.temp }}/vince-package/vince-gate-0.16.0.zip
+        run: xvfb-run -a -s '-screen 0 1920x1200x24' node scripts/hosted-proof/dashboard-visual.cjs
+      - name: Retain fictional screenshots and receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vince-fictional-visual-2c54a93
+          path: ${{ runner.temp }}/vince-visual-evidence/
+          if-no-files-found: warn
+          retention-days: 14
