@@ -15,6 +15,7 @@ const marker = 'X'.repeat(200);
 const longTitle = 'Prepare the fictional release workbench for a detailed review of long content and supported verification states';
 const duplicate = 'Organise fictional release archive';
 const receipt = {candidate: expectedSha, status:'in_progress', source:'fictional only', widths:{}, screenshots:[], zoom:{status:'not_run'}, external_requests:[]};
+receipt.keyboard_traces={};
 let server, chrome, browser, page;
 function save() { fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify(receipt,null,2)+'\n'); }
 function ensure(value, message) { if (!value) throw new Error(message); }
@@ -107,9 +108,14 @@ async function exercise(page,width,label=`width-${width}`) {
   ensure(navigated,`${width}: keyboard did not focus long-title task visibly`);
   const focusStyle=await page.evaluate(()=>{const s=getComputedStyle(document.activeElement);return {style:s.outlineStyle,width:parseFloat(s.outlineWidth),color:s.outlineColor,shadow:s.boxShadow};});
   ensure((focusStyle.style!=='none' && focusStyle.width>0 && focusStyle.color!=='rgba(0, 0, 0, 0)') || focusStyle.shadow!=='none',`${label}: no visible focus indicator`);
+  await page.evaluate(title=>{window.__vinceEvents=[];for(const type of ['keydown','keyup','click','focusin','focusout'])document.addEventListener(type,e=>{if((type==='keydown'||type==='keyup') && e.key!=='Enter')return;window.__vinceEvents.push({type,key:e.key||null,tag:e.target?.tagName,expected:!!e.target?.textContent?.includes(title),trusted:e.isTrusted});},true);},longTitle);
+  const snapshot=()=>page.evaluate(title=>({tag:document.activeElement?.tagName,expected:!!document.activeElement?.textContent?.includes(title),focusVisible:!!document.activeElement?.matches(':focus-visible'),hasFocus:document.hasFocus(),detail:[...document.querySelectorAll('h1,h2,h3,h4')].some(e=>e.textContent===title && e.getClientRects().length>0),events:window.__vinceEvents.slice()}),longTitle);
+  const trace=receipt.keyboard_traces[label]={beforeScreenshot:await snapshot()};save();
   await shot(page,`${label}-keyboard-focus.png`);
+  trace.afterScreenshot=await snapshot();save();
   await page.keyboard.press('Enter');
-  await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});
+  try { await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'}); }
+  finally { trace.afterEnter=await snapshot();save(); }
   await noOverflow(page,`${width} keyboard-selected detail`);
   if(width<1024) {
     const all=page.getByRole('button',{name:'All tasks'});const box=await all.boundingBox();ensure(box && box.height>=44,`${width}: mobile return target too small`);
@@ -160,6 +166,12 @@ async function exercise(page,width,label=`width-${width}`) {
     await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});
     receipt.redaction.selector='passed';save();
     const ids=xdo('search','--onlyvisible','--name','Verification').split('\n').filter(Boolean);ensure(ids.length>0,'Chromium X11 window not found');const windowId=ids[ids.length-1];xdo('windowfocus','--sync',windowId);
+    if(process.env.PROOF_REPETITIONS==='1') {
+      for(const width of [1920,1280]) { await resize(page,windowId,width);await exercise(page,width); }
+      await resize(page,windowId,768);
+      for(let i=1;i<=3;i++) await exercise(page,768,`repeat-768-${i}`);
+      ensure(receipt.external_requests.length===0,'External page request attempted');receipt.status='repetitions_passed';return;
+    }
     for(const width of [1920,1280,768,375,320]) { await resize(page,windowId,width);await exercise(page,width); }
     await resize(page,windowId,1280);await page.reload({waitUntil:'networkidle'});await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});await page.bringToFront();xdo('windowfocus','--sync',windowId);
     const before=await dimensions(page);ensure(before.innerWidth===1280 && Math.abs(before.visualScale-1)<0.01,'Zoom baseline is not 1280 CSS px at page scale 1');

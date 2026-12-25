@@ -120,6 +120,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb xauth xdotool
           "$RUNNER_TEMP/vince-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Repeat fictional 768 keyboard transition
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
+          PROOF_PLAYWRIGHT: ${{ runner.temp }}/vince-playwright/node_modules/playwright
+          PROOF_OUT: ${{ runner.temp }}/vince-visual-repetitions
+          CANDIDATE_DIR: ${{ github.workspace }}/candidate
+          INSTALLED_DIR: ${{ runner.temp }}/vince-installed
+          PACKAGE_ZIP: ${{ runner.temp }}/vince-package/vince-gate-0.15.1.zip
+          PROOF_REPETITIONS: '1'
+        run: xvfb-run -a -s '-screen 0 1920x1200x24' node scripts/hosted-proof/dashboard-visual.cjs
       - name: Capture fictional browser evidence
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
@@ -135,5 +145,13 @@ jobs:
         with:
           name: vince-fictional-integration-add8918
           path: ${{ runner.temp }}/vince-visual-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain fictional repetition traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vince-fictional-repetitions-add8918
+          path: ${{ runner.temp }}/vince-visual-repetitions/
           if-no-files-found: warn
           retention-days: 14
