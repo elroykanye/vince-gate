@@ -75,6 +75,17 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(get(name)['state'], 'error')
                 self.assertIsNone(get(name)['timestamp'])
 
+    def test_empty_headers_do_not_consume_next_line(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); task = root / '.vince/tasks/active/task'; task.mkdir(parents=True)
+            (task / 'verification-ledger.md').write_text(
+                'Reviewer verdict:\nPASS\nCandidate SHA:\n' + 'a'*40 +
+                '\nEvent timestamp:\n2026-12-25T10:00:00Z\n')
+            record = dashboard.model(root, b'k'*32)['tasks'][0]
+            self.assertIsNone(record['recorded_review'])
+            self.assertIsNone(record['recorded_revision'])
+            self.assertIn('fallback', record['timestamp_source'])
+
     def test_linked_ledgers_and_workspace_paths_are_not_read(self):
         with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as other:
             root = Path(td); active = root / '.vince/tasks/active'; active.mkdir(parents=True)
@@ -103,6 +114,10 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(dashboard.serve(Path(td), 0), 0); op.assert_not_called()
             server.assert_called_with(('127.0.0.1', 0), mock.ANY)
             dashboard.serve(Path(td), 0, True); op.assert_called_once_with('http://127.0.0.1:12345/')
+
+    def test_unsupported_platform_fails_cleanly(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(dashboard.os, 'supports_dir_fd', set()):
+            self.assertEqual(dashboard.serve(Path(td), 0), 2)
 
     def test_real_cli_http_and_stop(self):
         with tempfile.TemporaryDirectory() as td:

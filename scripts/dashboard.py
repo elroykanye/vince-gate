@@ -149,6 +149,9 @@ let data=[];const list=document.querySelector('#tasks'),detail=document.querySel
 
 
 def serve(workspace: Path, port: int, open_browser: bool = False) -> int:
+    if not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_DIRECTORY', 'getuid')) or os.open not in os.supports_dir_fd:
+        print('Dashboard requires Linux/POSIX directory and no-follow support.')
+        return 2
     if not workspace.is_dir():
         print('Workspace is not an accessible directory.')
         return 2

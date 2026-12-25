@@ -42,6 +42,11 @@ class ResumeJsonTests(unittest.TestCase):
             self.assertEqual(data["status"], "incomplete")
             self.assertIsNone(data["recorded_review"])
 
+    def test_empty_verdict_does_not_consume_following_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'verification-ledger.md').write_text('Reviewer verdict:\nPASS\n', encoding='utf-8')
+            self.assertIsNone(json.loads(self.run_cli(directory, '--json').stdout)['recorded_review'])
+
     def test_missing_ledger(self):
         with tempfile.TemporaryDirectory() as directory:
             result = self.run_cli(directory, "--json")
