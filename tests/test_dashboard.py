@@ -75,6 +75,19 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(get(name)['state'], 'error')
                 self.assertIsNone(get(name)['timestamp'])
 
+    def test_crlf_headers_are_read_without_crossing_lines(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); task = root / '.vince/tasks/active/task'; task.mkdir(parents=True)
+            (task / 'verification-ledger.md').write_bytes((
+                'Reviewer verdict: PASS\r\nCandidate SHA: ' + 'b'*40 +
+                '\r\nEvent timestamp: 2026-12-25T10:00:00Z\r\n').encode())
+            record = dashboard.model(root, b'k'*32)['tasks'][0]
+            self.assertEqual(record['recorded_review'], 'PASS')
+            self.assertEqual(record['recorded_revision'], 'b'*40)
+            self.assertEqual(record['timestamp_source'], 'Recorded event timestamp in ledger')
+            (task / 'verification-ledger.md').write_bytes(b'Reviewer verdict:\r\nPASS\r\n')
+            self.assertIsNone(dashboard.model(root, b'k'*32)['tasks'][0]['recorded_review'])
+
     def test_empty_headers_do_not_consume_next_line(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); task = root / '.vince/tasks/active/task'; task.mkdir(parents=True)

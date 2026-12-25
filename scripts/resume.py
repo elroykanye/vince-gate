@@ -41,7 +41,7 @@ def find_task(root: Path) -> Path | None:
 
 
 def header_value(text: str, label: str) -> str:
-    m = re.search(rf"^[^\S\r\n]*{re.escape(label)}[^\S\r\n]*:[^\S\r\n]*([^\r\n]+)$", text, re.M | re.I)
+    m = re.search(rf"^[^\S\r\n]*{re.escape(label)}[^\S\r\n]*:[^\S\r\n]*([^\r\n]+)\r?$", text, re.M | re.I)
     return m.group(1).strip() if m else ""
 
 
