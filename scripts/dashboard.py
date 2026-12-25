@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+import unicodedata
 from datetime import datetime, timezone
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,19 @@ FICTIONAL_LEDGER = (b'Repo(s): fictional/demo\nProfile: fictional\n'
                     b'## Resume\nExample only\nBaseline\n')
 FICTIONAL_DETAIL = {'title': 'Example release checklist', 'criteria': {
     'AC-1': 'Confirm the example check', 'DOD-1': 'Record the example outcome'}}
+FICTIONAL_LONG_MARKER = 'X' * 200
+FICTIONAL_LONG_TITLE = 'Prepare the fictional release workbench for a detailed review of long content and supported verification states'
+FICTIONAL_LONG_CRITERION = 'A fictional failed check with a long safe marker ' + FICTIONAL_LONG_MARKER
+FICTIONAL_LONG_LEDGER = (('Title: ' + FICTIONAL_LONG_TITLE + '\n'
+    + 'Repo(s): fictional/demo\nProfile: fictional\nCandidate SHA: ' + 'a' * 40 + '\n'
+    + 'Reviewer verdict: FAIL\nEvent timestamp: 2026-12-25T10:00:00Z\n## Contract\n'
+    + '| AC-1 | ' + FICTIONAL_LONG_CRITERION + ' | synthetic | RED |\n'
+    + '| DOD-1 | Review the fictional result before marking the task complete | synthetic | BLOCKED |\n'
+    + '## Resume\nExample only\nBaseline\n').encode('utf-8'))
+FICTIONAL_LONG_DETAIL = {'title': FICTIONAL_LONG_TITLE, 'criteria': {
+    'AC-1': FICTIONAL_LONG_CRITERION,
+    'DOD-1': 'Review the fictional result before marking the task complete'}}
+FICTIONAL_FIXTURES = {FICTIONAL_LEDGER: FICTIONAL_DETAIL, FICTIONAL_LONG_LEDGER: FICTIONAL_LONG_DETAIL}
 
 
 def identity_key() -> bytes:
@@ -68,9 +82,146 @@ def task_id(key: bytes, root: Path, name: str) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()[:24]
 
 
-def model(workspace: Path, key: bytes, fixture_detail: bool = False) -> dict:
+def safe_display_text(value: str, limit: int = 320) -> str | None:
+    """Conservatively admit plain labels; this cannot detect every secret."""
+    if not isinstance(value, str):
+        return None
+    value = unicodedata.normalize('NFKC', value).strip()
+    if not value or len(value) > limit or unicodedata.category(value[0])[0] not in ('L', 'N'):
+        return None
+    for index, char in enumerate(value):
+        category = unicodedata.category(char)[0]
+        if category in ('L', 'N') or char in " ,.'()_&+-":
+            continue
+        if category == 'M' and index > 0 and unicodedata.category(value[index - 1])[0] in ('L', 'M') and not unicodedata.name(value[index - 1], '').startswith('LATIN'):
+            continue
+        return None
+    folded = ''.join(char for char in unicodedata.normalize('NFKD', value).casefold() if unicodedata.category(char)[0] != 'M')
+    if re.search(r'(?i)(?:secret|password|passwd|token|bearer|credential|api[ _-]?key|authorization|private[ _-]?key|gh[pousr]_|github_pat_|mot[ _-]+de[ _-]+passe|пароль|\b(?:pin|sudo|curl|wget|bash|powershell|export|python3?|npm|npx|node|pip3?|git|make|cat|sh|aws|psql|kubectl|docker|rm|ls|sed|go|java|echo|chmod|dd|env|envrun|terraform|ruby|touch|mv|scp)\b)', folded):
+        return None
+    if re.search(r'(?i)\b(?:AKIA|ASIA)[A-Z0-9]{8,}\b|\d{6,}|\b[A-Za-z0-9_-]+\.(?:env|json|toml|ya?ml|ini|conf|cfg|sh|py|js|tsx?|txt|log|pem|key|sql|csv)\b', value):
+        return None
+    if re.search(r'(?i)\b(?=[A-Za-z0-9_-]{8,}\b)(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]+\b', value):
+        return None
+    if re.search(r'[A-Za-z0-9]{32,}', value):
+        return None
+    for word in re.findall(r'[^\W_]+', value, re.UNICODE):
+        scripts = set()
+        for char in word:
+            if unicodedata.category(char).startswith('L'):
+                prefix = unicodedata.name(char, '').split(' ', 1)[0]
+                scripts.add('JAPANESE' if prefix in ('CJK', 'HIRAGANA', 'KATAKANA') else prefix)
+        if len(scripts) > 1:
+            return None
+    return value
+
+
+def unfenced_lines(text: str):
+    fence_char = None
+    fence_length = 0
+    in_comment = False
+    prefix = r'^[ \t]*(?:(?:>|[-+*]|\d+[.)])[ \t]+)*'
+    for line in text.splitlines():
+        if in_comment:
+            if '-->' in line:
+                in_comment = False
+            continue
+        if '<!--' in line:
+            if '-->' not in line.split('<!--', 1)[1]:
+                in_comment = True
+            continue
+        if fence_char is None:
+            opening = re.match(prefix + r'(`{3,}|~{3,})', line)
+            if opening:
+                fence_char = opening.group(1)[0]
+                fence_length = len(opening.group(1))
+                continue
+            yield line
+        elif re.fullmatch(prefix + re.escape(fence_char) + '{' + str(fence_length) + r',}[ \t]*', line):
+            fence_char = None
+            fence_length = 0
+
+
+def ambiguous_markup(text: str) -> bool:
+    # Unsupported raw HTML and container-scoped fences fail closed, including
+    # when they occur in a later section, rather than guessing Markdown nesting.
+    return '<' in text or bool(re.search(r'(?m)^[ \t]*(?:(?:>|[-+*]|\d+[.)])[ \t]+)+(?:`{3,}|~{3,})', text))
+
+
+def readable_title(text: str) -> tuple[str | None, str]:
+    if ambiguous_markup(text):
+        return None, 'hidden'
+    preamble = []
+    saw_heading = False
+    for line in unfenced_lines(text):
+        if re.match(r'^ {0,3}(?:=+|-+)[ \t]*$', line):
+            break
+        if re.match(r'^ {0,3}#{1,6}[ \t]+', line):
+            is_ledger_heading = bool(re.match(r'^#[ \t]+.+?[ \t]+Verification Ledger[ \t]*$', line, re.I))
+            if saw_heading and is_ledger_heading:
+                return None, 'hidden'
+            if saw_heading or not is_ledger_heading:
+                break
+            saw_heading = True
+        preamble.append(line)
+    titles = [m.group(1).strip() for line in preamble
+              if (m := re.match(r'^Title[ \t]*:[ \t]*(.*)$', line, re.I))]
+    headings = [m.group(1).strip() for line in preamble
+                if (m := re.match(r'^#[ \t]+(.+?)[ \t]+Verification Ledger[ \t]*$', line, re.I))]
+    if len(titles) > 1 or len(headings) > 1:
+        return None, 'hidden'
+    if titles and headings and not re.fullmatch(r'(?i)(?:[A-Z]{1,8}-\d+|[0-9a-f]{32,})', headings[0]):
+        if unicodedata.normalize('NFKC', titles[0]).casefold() != unicodedata.normalize('NFKC', headings[0]).casefold():
+            return None, 'hidden'
+    raw = titles[0] if titles else headings[0] if headings else ''
+    if not raw:
+        return None, 'missing'
+    if re.fullmatch(r'(?i)(?:[A-Z]{1,8}-\d+|[0-9a-f]{32,})', raw):
+        return None, 'missing'
+    title = safe_display_text(raw, 160)
+    return (title, 'available') if title else (None, 'hidden')
+
+
+def readable_contract_scope(text: str) -> list[dict] | None:
+    """Return a single supported Contract section, or None when ambiguous."""
+    if ambiguous_markup(text):
+        return None
+    sections = []
+    current = None
+    for line in unfenced_lines(text):
+        if line.startswith(('    ', '\t')):
+            continue
+        if re.match(r'^ {0,3}(?:=+|-+)[ \t]*$', line):
+            current = None
+            continue
+        heading = re.match(r'^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$', line)
+        if heading:
+            if heading.group(1) == '##' and heading.group(2).strip().casefold() == 'contract':
+                current = []
+                sections.append(current)
+            else:
+                current = None
+            continue
+        if current is not None and line.startswith('|'):
+            current.append(line)
+    if len(sections) != 1:
+        return None
+    rows = resume.contract_rows('\n'.join(sections[0]))
+    ids = [row['id'].casefold() for row in rows]
+    return rows if len(ids) == len(set(ids)) else None
+
+
+def readable_contract_rows(text: str) -> list[dict]:
+    return readable_contract_scope(text) or []
+
+
+def model(workspace: Path, key: bytes, fixture_detail: bool = False, readable: bool = False) -> dict:
     root = workspace.resolve()
     result = {'schema_version': 1, 'state': 'ok', 'tasks': [], 'privacy': 'Task labels are anonymous. Requirements, commands, notes and paths are withheld.'}
+    if readable:
+        result.update(display_mode='readable', privacy='Opt-in readable labels are filtered locally; filtering may miss sensitive content.')
+    elif fixture_detail:
+        result.update(display_mode='fictional', privacy='Only predefined fictional fixture text is displayed; real task text remains hidden.')
     dirs = []
     try:
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -112,10 +263,17 @@ def model(workspace: Path, key: bytes, fixture_detail: bool = False) -> dict:
                 a = resume.analyse_text(root, content.decode('utf-8'))
                 projected = resume.projection(a)
                 rows = []
-                for row in a['rows']:
+                strict_rows = readable_contract_scope(a['text']) if content not in FICTIONAL_FIXTURES else a['rows']
+                summary_consistent = (strict_rows is not None and strict_rows == a['rows'] and
+                                      all(row['status'] in STATUSES for row in strict_rows))
+                source_rows = strict_rows or []
+                for row in source_rows:
                     status = row['status'] if row['status'] in STATUSES else 'UNAVAILABLE'
                     identifier = row['id'].upper() if re.fullmatch(r'(?:AC|DOD)-[0-9]{1,6}', row['id'], re.I) else 'Criterion'
-                    rows.append({'id': identifier, 'status': status})
+                    item = {'id': identifier, 'status': status}
+                    if readable:
+                        item['display_label'] = safe_display_text(row['requirement'])
+                    rows.append(item)
                 revision = None
                 for label in ('Candidate revision', 'Candidate SHA', 'Revision', 'Commit'):
                     value = resume.header_value(a['text'], label).strip(' `')
@@ -133,9 +291,15 @@ def model(workspace: Path, key: bytes, fixture_detail: bool = False) -> dict:
                 if not timestamp:
                     timestamp = datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()
                 base.update(state=projected['status'], criteria=rows, gap_count=projected['gap_count'], recorded_review=projected['recorded_review'], review_source='Ledger header; not independently verified' if projected['recorded_review'] else 'Unavailable', recorded_revision=revision, revision_source='Ledger header' if revision else 'Unavailable', timestamp=timestamp, timestamp_source=source)
-                if fixture_detail and content == FICTIONAL_LEDGER:
-                    base['fixture_detail'] = FICTIONAL_DETAIL
-                    result['privacy'] = 'Only predefined fictional fixture text is displayed; real task text remains hidden.'
+                if not summary_consistent:
+                    base['state'] = 'unavailable'
+                    base['gap_count'] = None
+                    base['summary_source'] = 'Unavailable: ledger projection, Contract scope or status is ambiguous.'
+                if readable:
+                    title, title_state = readable_title(a['text'])
+                    base['display_detail'] = {'title': title, 'title_state': title_state, 'source': 'ledger'}
+                if fixture_detail and content in FICTIONAL_FIXTURES:
+                    base['fixture_detail'] = FICTIONAL_FIXTURES[content]
             except NotADirectoryError:
                 continue
             except (OSError, UnicodeError, ValueError, OverflowError):
@@ -157,7 +321,8 @@ ASSET_ROOT = Path(__file__).resolve().parent.parent / "assets" / "dashboard" / "
 
 
 def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
-          workspace_labels: list[str] | None = None, fixture_detail_workspace: Path | None = None) -> int:
+          workspace_labels: list[str] | None = None, fixture_detail_workspace: Path | None = None,
+          readable_workspace: Path | None = None) -> int:
     if not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_DIRECTORY', 'getuid')) or os.open not in os.supports_dir_fd:
         print('Dashboard requires Linux/POSIX directory and no-follow support.')
         return 2
@@ -172,6 +337,10 @@ def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
     fixture_root = fixture_detail_workspace.expanduser().resolve() if fixture_detail_workspace is not None else None
     if fixture_root is not None and fixture_root not in workspaces:
         print('Fixture detail workspace must be explicitly allowlisted.')
+        return 2
+    readable_root = readable_workspace.expanduser().resolve() if readable_workspace is not None else None
+    if readable_root is not None and readable_root not in workspaces:
+        print('Readable workspace must be explicitly allowlisted.')
         return 2
     if workspace_labels is not None and (len(workspace_labels) != len(workspaces) or
             len(set(workspace_labels)) != len(workspace_labels) or
@@ -203,7 +372,7 @@ def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
                 selected = params.get('workspace', [choices[0]['id']])[0]
                 if selected not in allowed:
                     self.send_error(404); return
-                body, kind = json.dumps(model(allowed[selected], key, fixture_detail=allowed[selected] == fixture_root)).encode(), 'application/json; charset=utf-8'
+                body, kind = json.dumps(model(allowed[selected], key, fixture_detail=allowed[selected] == fixture_root, readable=allowed[selected] == readable_root)).encode(), 'application/json; charset=utf-8'
             elif path == '/' or re.fullmatch(r'/[A-Za-z0-9_.-]+\.(?:js|css)', path):
                 name = 'index.html' if path == '/' else path[1:]
                 asset = ASSET_ROOT / name

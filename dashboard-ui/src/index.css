@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@custom-variant dark (&:is(.dark *));
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--ring);
+}
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #202124;
+  --card: #ffffff;
+  --primary: #4f46c5;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f6;
+  --muted: #f6f6f7;
+  --muted-foreground: #5d6069;
+  --accent: #f1f1f6;
+  --border: #e4e4e8;
+  --ring: #655de0;
+  --destructive: #a42d3b;
+  --surface: #f8f8f9;
+  --selected: #f0effb;
+  --selected-foreground: #3730a3;
+}
+:root.dark {
+  color-scheme: dark;
+  --background: #151517;
+  --foreground: #f0f0f2;
+  --card: #1c1c1f;
+  --primary: #b1abff;
+  --primary-foreground: #17152e;
+  --secondary: #29292d;
+  --muted: #252529;
+  --muted-foreground: #b5b5bf;
+  --accent: #303035;
+  --border: #38383e;
+  --ring: #a59eff;
+  --destructive: #ff8d99;
+  --surface: #1b1b1e;
+  --selected: #302e49;
+  --selected-foreground: #d4d0ff;
+}
+@layer base {
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+  }
+  body {
+    font-family:
+      Inter,
+      ui-sans-serif,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      sans-serif;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: #c9c5ff;
+    color: #17152e;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}

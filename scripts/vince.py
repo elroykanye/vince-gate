@@ -313,13 +313,14 @@ def main(argv: list[str] | None = None) -> int:
     dashboard.add_argument("--workspace", type=Path, required=True, action="append", help="allowlisted workspace containing .vince/tasks; repeat to enable switching")
     dashboard.add_argument("--workspace-label", action="append", help="optional privacy-safe label; provide one per workspace")
     dashboard.add_argument("--fixture-detail-workspace", type=Path, help="opt in to predefined fictional fixture text for one allowlisted workspace")
+    dashboard.add_argument("--readable-workspace", type=Path, help="opt in to filtered task and criterion labels for one allowlisted workspace")
     dashboard.add_argument("--port", type=int, default=8765, help="loopback port (0 selects an available port)")
     dashboard.add_argument("--open", action="store_true", help="open the dashboard in a browser")
     def run_dashboard(args):
         from dashboard import serve
         if not 0 <= args.port <= 65535:
             parser.error("port must be between 0 and 65535")
-        return serve([path.expanduser().resolve() for path in args.workspace], args.port, args.open, args.workspace_label, args.fixture_detail_workspace)
+        return serve([path.expanduser().resolve() for path in args.workspace], args.port, args.open, args.workspace_label, args.fixture_detail_workspace, args.readable_workspace)
     dashboard.set_defaults(func=run_dashboard)
 
     args = parser.parse_args(argv)
