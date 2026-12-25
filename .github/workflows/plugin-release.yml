@@ -59,21 +59,58 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          ref: add89186119cc46cd978712b65899f85f5288adb
           path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 370a8a261485ceb8df34a4332ddd4ad36cd196c5
+          path: prior
           persist-credentials: false
       - name: Prepare fictional evidence directory
         run: |
           mkdir -p "$RUNNER_TEMP/vince-visual-evidence"
-          printf '%s\n' '{"status":"not_started","candidate":"2c54a934a2b1ae827103b2c033bb7d78c9f63b2f"}' > "$RUNNER_TEMP/vince-visual-evidence/receipt.json"
+          printf '%s\n' '{"status":"not_started","candidate":"add89186119cc46cd978712b65899f85f5288adb"}' > "$RUNNER_TEMP/vince-visual-evidence/receipt.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Install integrated frontend build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: candidate/dashboard-ui
+      - name: Rebuild integrated frontend assets
+        run: npm run build
+        working-directory: candidate/dashboard-ui
       - name: Build exact candidate package on hosted runner
         run: |
-          test "$(git -C candidate rev-parse HEAD)" = 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          test "$(git -C candidate rev-parse HEAD)" = add89186119cc46cd978712b65899f85f5288adb
+          test "$(git -C reference rev-parse HEAD)" = 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
+          test "$(git -C prior rev-parse HEAD)" = 370a8a261485ceb8df34a4332ddd4ad36cd196c5
+          test -z "$(git -C candidate status --porcelain -- assets/dashboard)"
+          diff -qr reference/assets/dashboard/browser candidate/assets/dashboard/browser
+          (cd candidate && python3 -m unittest discover -q)
           python3 candidate/scripts/package_plugin.py --output "$RUNNER_TEMP/vince-package"
-          python3 -m zipfile -e "$RUNNER_TEMP/vince-package/vince-gate-0.16.0.zip" "$RUNNER_TEMP/vince-installed"
+          python3 candidate/scripts/plugin_smoke.py --package "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip"
+          python3 prior/scripts/package_plugin.py --output "$RUNNER_TEMP/vince-prior"
+          python3 -m zipfile -e "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip" "$RUNNER_TEMP/vince-installed"
+      - name: Check portable handoff against integrated candidate
+        working-directory: candidate
+        run: |
+          python3 - <<'PY' > "$RUNNER_TEMP/vince-visual-evidence/portable-handoff.json"
+          import importlib.util, json
+          spec=importlib.util.spec_from_file_location('portable_smoke','tests/smoke_portable_cli.py')
+          module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+          module.CANDIDATE='add89186119cc46cd978712b65899f85f5288adb'
+          first=module.exercise();second=module.exercise();assert first==second
+          print(json.dumps(first,sort_keys=True))
+          PY
+      - name: Check isolated ZIP replacement and rollback
+        run: |
+          python3 scripts/hosted-proof/dashboard-lifecycle.py "$RUNNER_TEMP/vince-prior/vince-gate-0.15.1.zip" "$RUNNER_TEMP/vince-package/vince-gate-0.15.1.zip" | tee "$RUNNER_TEMP/vince-visual-evidence/lifecycle.json"
       - name: Install hosted browser tooling
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/vince-browsers
@@ -89,13 +126,13 @@ jobs:
           PROOF_OUT: ${{ runner.temp }}/vince-visual-evidence
           CANDIDATE_DIR: ${{ github.workspace }}/candidate
           INSTALLED_DIR: ${{ runner.temp }}/vince-installed
-          PACKAGE_ZIP: ${{ runner.temp }}/vince-package/vince-gate-0.16.0.zip
+          PACKAGE_ZIP: ${{ runner.temp }}/vince-package/vince-gate-0.15.1.zip
         run: xvfb-run -a -s '-screen 0 1920x1200x24' node scripts/hosted-proof/dashboard-visual.cjs
       - name: Retain fictional screenshots and receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: vince-fictional-visual-2c54a93
+          name: vince-fictional-integration-add8918
           path: ${{ runner.temp }}/vince-visual-evidence/
           if-no-files-found: warn
           retention-days: 14
