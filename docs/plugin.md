@@ -39,7 +39,7 @@ Use a native-ready tag from 0.15.1 onward. For example:
 
 ```sh
 codex plugin marketplace remove vince-gate
-codex plugin marketplace add elroykanye/vince-gate --ref v0.15.1
+codex plugin marketplace add elroykanye/vince-gate --ref v0.15.2
 codex plugin add vince-gate@vince-gate
 ```
 
@@ -57,12 +57,12 @@ customizations before any migration. Existing project profiles/tasks remain outs
 
 ## Optional offline/local ZIP installation
 
-Download `vince-gate-0.15.1.zip` and `SHA256SUMS` from the GitHub release. Verify the checksum,
+Download `vince-gate-0.15.2.zip` and `SHA256SUMS` from the GitHub release. Verify the checksum,
 extract to a stable local folder, then register that folder as a local marketplace:
 
 ```sh
 sha256sum --check SHA256SUMS --ignore-missing
-unzip vince-gate-0.15.1.zip -d ./vince-gate-local
+unzip vince-gate-0.15.2.zip -d ./vince-gate-local
 codex plugin marketplace add ./vince-gate-local
 codex plugin add vince-gate@vince-gate
 ```
@@ -123,8 +123,8 @@ Build and smoke-test the package from source:
 python3 -m unittest discover -v
 python3 scripts/package_plugin.py --sync-shared
 python3 scripts/package_plugin.py --output /tmp/vince-dist
-python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.1.zip
-python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.1.zip --codex codex
+python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.2.zip
+python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.2.zip --codex codex
 python3 scripts/plugin_lifecycle_smoke.py --codex codex
 ```
 

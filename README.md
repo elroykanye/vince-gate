@@ -216,7 +216,7 @@ there is evidence.
 
 ## Desktop plugin
 
-Vince Gate 0.15.1 bundles the skills, executable Python helpers and four read-only local MCP
+Vince Gate 0.15.2 bundles the skills, executable Python helpers and four read-only local MCP
 tools as a native desktop plugin. Start with [plugin installation and tools](docs/plugin.md).
 GitHub releases include a reproducible ZIP, SHA256SUMS and release notes. Public OpenAI directory
 publication is separate and requires approval; this repository does not claim it is listed.
