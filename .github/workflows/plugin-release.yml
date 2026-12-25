@@ -1,49 +1,42 @@
-name: Hosted native lifecycle qualification
+name: Hosted 0.15.2 native qualification
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
-  hosted-native-fictional-lifecycle:
+  native-release-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: 92ec021e9cd463cb3ecc1bc01c858649f650cdbc
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: add89186119cc46cd978712b65899f85f5288adb
-          path: candidate
-          persist-credentials: false
-      - name: Fetch pinned public Codex CLI and authentic prior release
+          fetch-depth: 0
+      - name: Install pinned Codex CLI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/native-proof" "$RUNNER_TEMP/native-inputs" "$RUNNER_TEMP/native-codex"
-          printf '%s\n' '{"status":"not_started","candidate":"add89186119cc46cd978712b65899f85f5288adb"}' > "$RUNNER_TEMP/native-proof/receipt.json"
-          gh release download rust-v0.160.1 --repo openai/codex --pattern 'codex-x86_64-unknown-linux-musl.tar.gz' --dir "$RUNNER_TEMP/native-inputs"
-          echo '9226581be592d18f7e7f740a352fdb63aa61e45e39f7eb9b09d3888c84bba33f  '"$RUNNER_TEMP/native-inputs/codex-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/native-inputs/codex-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP/native-codex"
-          gh release download v0.15.1 --repo elroykanye/vince-gate --pattern 'vince-gate-0.15.1.zip' --dir "$RUNNER_TEMP/native-inputs"
-          mv "$RUNNER_TEMP/native-inputs/vince-gate-0.15.1.zip" "$RUNNER_TEMP/native-inputs/prior.zip"
-      - name: Build exact previously proved candidate package
+          mkdir -p "$RUNNER_TEMP/codex" "$RUNNER_TEMP/vince-release"
+          gh release download rust-v0.160.1 --repo openai/codex --pattern 'codex-x86_64-unknown-linux-musl.tar.gz' --dir "$RUNNER_TEMP/codex"
+          echo '9226581be592d18f7e7f740a352fdb63aa61e45e39f7eb9b09d3888c84bba33f  '"$RUNNER_TEMP/codex/codex-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/codex/codex-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP/codex"
+          test "$("$RUNNER_TEMP/codex/codex-x86_64-unknown-linux-musl" --version)" = 'codex-cli 0.160.1'
+      - name: Build exact release package and run native installed smoke
         run: |
-          test "$(git -C candidate rev-parse HEAD)" = add89186119cc46cd978712b65899f85f5288adb
-          python3 candidate/scripts/package_plugin.py --output "$RUNNER_TEMP/native-candidate"
-          echo '4355c26fc5ca4935eaa4d6e5db37bdb03cae5ec56b708c04a0840a83350dc192  '"$RUNNER_TEMP/native-candidate/vince-gate-0.15.1.zip" | sha256sum -c -
-      - name: Exercise isolated native marketplace upgrade and rollback
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = 92ec021e9cd463cb3ecc1bc01c858649f650cdbc
+          python3 scripts/package_plugin.py --output "$RUNNER_TEMP/vince-release"
+          python3 scripts/plugin_smoke.py --package "$RUNNER_TEMP/vince-release/vince-gate-0.15.2.zip" --codex "$RUNNER_TEMP/codex/codex-x86_64-unknown-linux-musl" | tee "$RUNNER_TEMP/vince-release/native-smoke.json"
+      - name: Run documented isolated native lifecycle
         run: |
-          python3 scripts/hosted-proof/native-lifecycle.py "$RUNNER_TEMP/native-inputs/prior.zip" "$RUNNER_TEMP/native-candidate/vince-gate-0.15.1.zip" "$RUNNER_TEMP/native-codex/codex-x86_64-unknown-linux-musl" "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/native-proof/receipt.json"
-      - name: Report fictional receipt
-        if: always()
-        run: if [ -f "$RUNNER_TEMP/native-proof/receipt.json" ]; then cat "$RUNNER_TEMP/native-proof/receipt.json"; fi
-      - name: Retain fictional native lifecycle receipt
+          set -o pipefail
+          python3 scripts/plugin_lifecycle_smoke.py --codex "$RUNNER_TEMP/codex/codex-x86_64-unknown-linux-musl" | tee "$RUNNER_TEMP/vince-release/lifecycle.json"
+      - name: Retain exact package and receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: vince-native-lifecycle-add8918
-          path: ${{ runner.temp }}/native-proof/
+          name: vince-0.15.2-native-candidate-92ec021
+          path: ${{ runner.temp }}/vince-release/
           if-no-files-found: warn
           retention-days: 14
