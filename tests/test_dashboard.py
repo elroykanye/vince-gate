@@ -153,6 +153,64 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(any(name.startswith('assets/dashboard/browser/main-') and name.endswith('.js') for name in files))
         self.assertFalse(any('node_modules/' in name for name in files))
 
+    def test_fictional_detail_is_opt_in_and_only_for_exact_fixture(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); task = root / '.vince/tasks/active/demo'; task.mkdir(parents=True)
+            ledger = task / 'verification-ledger.md'
+            fixture = (b'Repo(s): fictional/demo\nProfile: fictional\n'
+                       b'| AC-1 | Confirm the example check | synthetic | PROVEN |\n'
+                       b'| DOD-1 | Record the example outcome | synthetic | BLOCKED |\n'
+                       b'## Resume\nExample only\nBaseline\n')
+            ledger.write_bytes(fixture)
+            normal = dashboard.model(root, b'k'*32)['tasks'][0]
+            self.assertNotIn('fixture_detail', normal)
+            detail = dashboard.model(root, b'k'*32, fixture_detail=True)['tasks'][0]
+            self.assertEqual(detail['fixture_detail']['title'], 'Example release checklist')
+            self.assertEqual(detail['fixture_detail']['criteria']['AC-1'], 'Confirm the example check')
+            ledger.write_bytes(fixture + b'PRIVATE SECRET /home/private token command\n')
+            altered = dashboard.model(root, b'k'*32, fixture_detail=True)['tasks'][0]
+            self.assertNotIn('fixture_detail', altered)
+            for secret in ('PRIVATE SECRET', '/home/private', 'token command'):
+                self.assertNotIn(secret, json.dumps(altered))
+
+    def test_fixture_workspace_expands_quoted_home(self):
+        class Server:
+            server_port = 12345
+            def serve_forever(self): raise KeyboardInterrupt
+            def server_close(self): pass
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); workspace = root / 'fiction'; workspace.mkdir()
+            with mock.patch.dict(os.environ, {'HOME': td}), mock.patch.object(dashboard, 'identity_key', return_value=b'k'*32), mock.patch.object(dashboard, 'ThreadingHTTPServer', return_value=Server()):
+                self.assertEqual(dashboard.serve(workspace, 0, False, None, Path('~/fiction')), 0)
+
+    def test_fixture_detail_is_scoped_to_explicit_workspace(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); one = root/'one'; two = root/'two'; outside = root/'outside'
+            fixture = (b'Repo(s): fictional/demo\nProfile: fictional\n'
+                       b'| AC-1 | Confirm the example check | synthetic | PROVEN |\n'
+                       b'| DOD-1 | Record the example outcome | synthetic | BLOCKED |\n'
+                       b'## Resume\nExample only\nBaseline\n')
+            for workspace in (one, two, outside):
+                task = workspace/'.vince/tasks/active/demo'; task.mkdir(parents=True)
+                (task/'verification-ledger.md').write_bytes(fixture)
+            env = {**os.environ, 'XDG_STATE_HOME': td}
+            p = subprocess.Popen([sys.executable, str(SCRIPT), 'dashboard', '--workspace', str(one),
+                '--workspace', str(two), '--fixture-detail-workspace', str(one), '--port', '0'],
+                stdout=subprocess.PIPE, text=True, env=env)
+            try:
+                url=p.stdout.readline().split()[2]
+                with urllib.request.urlopen(url+'api/workspaces', timeout=3) as response: choices=json.load(response)['workspaces']
+                data=[]
+                for choice in choices:
+                    with urllib.request.urlopen(url+'api/status?workspace='+choice['id'], timeout=3) as response: data.append(json.load(response))
+                self.assertIn('fixture_detail', data[0]['tasks'][0])
+                self.assertNotIn('fixture_detail', data[1]['tasks'][0])
+            finally:
+                p.terminate(); p.wait(timeout=3); p.stdout.close()
+            invalid = subprocess.run([sys.executable, str(SCRIPT), 'dashboard', '--workspace', str(one),
+                '--fixture-detail-workspace', str(outside), '--port', '0'], capture_output=True, text=True, env=env, timeout=3)
+            self.assertEqual(invalid.returncode, 2)
+
     def test_workspace_selector_only_exposes_explicit_allowlist(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); first = root / 'first'; second = root / 'second'; hidden = root / 'hidden'

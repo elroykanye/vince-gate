@@ -12,6 +12,7 @@ interface Criterion {
   status: string;
 }
 interface Task {
+  fixture_detail?: { title: string; criteria: Record<string, string> };
   id: string;
   label: string;
   state: string;
@@ -65,7 +66,8 @@ export class App {
     return this.tasks().filter(
       (task) =>
         (this.filter() === 'all' || task.state === this.filter()) &&
-        (!query || task.id.toLowerCase().includes(query)),
+        (!query || task.id.toLowerCase().includes(query) ||
+          (task.fixture_detail?.title.toLowerCase().includes(query) ?? false)),
     );
   });
   readonly selected = computed(
@@ -142,6 +144,12 @@ export class App {
         >
       )[state] ?? 'Unavailable'
     );
+  }
+  displayTitle(task: Task): string {
+    return task.fixture_detail?.title ?? 'Task ' + this.shortId(task.id);
+  }
+  criterionText(task: Task, criterion: Criterion): string | null {
+    return task.fixture_detail?.criteria[criterion.id] ?? null;
   }
   shortId(id: string): string {
     return id.slice(0, 8);

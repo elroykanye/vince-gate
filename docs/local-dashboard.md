@@ -11,3 +11,7 @@ The server binds IPv4 loopback only, serves no external assets, rejects unexpect
 Only regular, singly linked UTF-8 ledger files up to 1 MiB are accepted. Invalid, oversized, linked, and unreadable ledger records appear as errors without their content; symlinked workspace directories are rejected.
 
 The Angular Material production assets are bundled with Vince; Node and an internet connection are not needed to run the dashboard. To rebuild the assets from source, use Node supported by Angular, run `npm ci` and `npm run build` in `dashboard-ui/`, and commit the resulting `assets/dashboard/` files. The view does not currently expose requirement text, independent criterion evidence, or review/check history; it labels those limitations instead of inferring them.
+
+## Optional fictional fixture detail
+
+For a synthetic workspace only, pass `--fixture-detail-workspace /path/to/fixture-workspace` alongside the same `--workspace` path. It must be one of the paths explicitly allowlisted at launch. Only the exact bytes of `templates/dashboard-fictional-ledger.md` match; the server returns predefined example labels and criterion text, never arbitrary text from the ledger. Copy that fixture into the synthetic workspace's `.vince/tasks/active/example/verification-ledger.md` to try it. Changing any byte makes the detail unavailable. Other workspaces and normal launches remain redacted. This option does not enable real-workspace detail, evidence, commands or notes, and does not authenticate any review.

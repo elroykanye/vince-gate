@@ -20,6 +20,15 @@ STATUSES = {'PROVEN', 'NOT-PROVEN', 'RED', 'GREEN', 'TAMPER-PASSED', 'BLOCKED'}
 
 MAX_LEDGER_BYTES = 1024 * 1024
 
+# Only this fixed, public synthetic ledger is eligible for readable fixture text.
+# Never reflect arbitrary input from a workspace into the response.
+FICTIONAL_LEDGER = (b'Repo(s): fictional/demo\nProfile: fictional\n'
+                    b'| AC-1 | Confirm the example check | synthetic | PROVEN |\n'
+                    b'| DOD-1 | Record the example outcome | synthetic | BLOCKED |\n'
+                    b'## Resume\nExample only\nBaseline\n')
+FICTIONAL_DETAIL = {'title': 'Example release checklist', 'criteria': {
+    'AC-1': 'Confirm the example check', 'DOD-1': 'Record the example outcome'}}
+
 
 def identity_key() -> bytes:
     """Persist a user-private key outside all workspace records."""
@@ -59,7 +68,7 @@ def task_id(key: bytes, root: Path, name: str) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()[:24]
 
 
-def model(workspace: Path, key: bytes) -> dict:
+def model(workspace: Path, key: bytes, fixture_detail: bool = False) -> dict:
     root = workspace.resolve()
     result = {'schema_version': 1, 'state': 'ok', 'tasks': [], 'privacy': 'Task labels are anonymous. Requirements, commands, notes and paths are withheld.'}
     dirs = []
@@ -124,6 +133,9 @@ def model(workspace: Path, key: bytes) -> dict:
                 if not timestamp:
                     timestamp = datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()
                 base.update(state=projected['status'], criteria=rows, gap_count=projected['gap_count'], recorded_review=projected['recorded_review'], review_source='Ledger header; not independently verified' if projected['recorded_review'] else 'Unavailable', recorded_revision=revision, revision_source='Ledger header' if revision else 'Unavailable', timestamp=timestamp, timestamp_source=source)
+                if fixture_detail and content == FICTIONAL_LEDGER:
+                    base['fixture_detail'] = FICTIONAL_DETAIL
+                    result['privacy'] = 'Only predefined fictional fixture text is displayed; real task text remains hidden.'
             except NotADirectoryError:
                 continue
             except (OSError, UnicodeError, ValueError, OverflowError):
@@ -145,7 +157,7 @@ ASSET_ROOT = Path(__file__).resolve().parent.parent / "assets" / "dashboard" / "
 
 
 def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
-          workspace_labels: list[str] | None = None) -> int:
+          workspace_labels: list[str] | None = None, fixture_detail_workspace: Path | None = None) -> int:
     if not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_DIRECTORY', 'getuid')) or os.open not in os.supports_dir_fd:
         print('Dashboard requires Linux/POSIX directory and no-follow support.')
         return 2
@@ -156,6 +168,10 @@ def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
     workspaces = [item.resolve() for item in workspaces]
     if len(set(workspaces)) != len(workspaces):
         print('Workspace paths must be distinct.')
+        return 2
+    fixture_root = fixture_detail_workspace.expanduser().resolve() if fixture_detail_workspace is not None else None
+    if fixture_root is not None and fixture_root not in workspaces:
+        print('Fixture detail workspace must be explicitly allowlisted.')
         return 2
     if workspace_labels is not None and (len(workspace_labels) != len(workspaces) or
             len(set(workspace_labels)) != len(workspace_labels) or
@@ -187,7 +203,7 @@ def serve(workspace: Path | list[Path], port: int, open_browser: bool = False,
                 selected = params.get('workspace', [choices[0]['id']])[0]
                 if selected not in allowed:
                     self.send_error(404); return
-                body, kind = json.dumps(model(allowed[selected], key)).encode(), 'application/json; charset=utf-8'
+                body, kind = json.dumps(model(allowed[selected], key, fixture_detail=allowed[selected] == fixture_root)).encode(), 'application/json; charset=utf-8'
             elif path == '/' or re.fullmatch(r'/[A-Za-z0-9_.-]+\.(?:js|css)', path):
                 name = 'index.html' if path == '/' else path[1:]
                 asset = ASSET_ROOT / name
