@@ -104,6 +104,21 @@ def analyse(task: Path) -> dict:
                        or [None, ""])[1] if re.search(r"^##\s*Resume", text, re.M | re.I) else ""}
 
 
+def projection(a: dict) -> dict:
+    """Versioned redacted handoff status shared by CLI and dashboard."""
+    rows, gaps = a["rows"], a["gaps"]
+    verdict = header_value(a["text"], "Reviewer verdict")
+    match = re.fullmatch(r"(PASS|FAIL)(?:\s*\([^\n]*\))?", verdict, re.I)
+    return {
+        "schema_version": 1,
+        "status": "incomplete" if gaps else "resumable",
+        "criteria_total": len(rows),
+        "criteria_proven": sum(r["status"].startswith(PROVEN) for r in rows),
+        "gap_count": len(gaps),
+        "recorded_review": match[1].upper() if match else None,
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="resume.py", description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -130,16 +145,7 @@ def main(argv=None) -> int:
     live = [r for r in res if r["torn_down"] not in ("yes", "y", "done", "removed")]
 
     if args.json:
-        verdict = header_value(a["text"], "Reviewer verdict")
-        match = re.fullmatch(r"(PASS|FAIL)(?:\s*\([^\n]*\))?", verdict, re.I)
-        print(json.dumps({
-            "schema_version": 1,
-            "status": "incomplete" if gaps else "resumable",
-            "criteria_total": len(rows),
-            "criteria_proven": len(done),
-            "gap_count": len(gaps),
-            "recorded_review": match[1].upper() if match else None,
-        }, sort_keys=True))
+        print(json.dumps(projection(a), sort_keys=True))
         return 1 if gaps else 0
 
     if not args.check:
