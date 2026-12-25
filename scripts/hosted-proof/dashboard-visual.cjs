@@ -107,7 +107,7 @@ async function exercise(page,width,label=`width-${width}`) {
   ensure(navigated,`${width}: keyboard did not focus long-title task visibly`);
   const focusStyle=await page.evaluate(()=>{const s=getComputedStyle(document.activeElement);return {style:s.outlineStyle,width:parseFloat(s.outlineWidth),color:s.outlineColor,shadow:s.boxShadow};});
   ensure((focusStyle.style!=='none' && focusStyle.width>0 && focusStyle.color!=='rgba(0, 0, 0, 0)') || focusStyle.shadow!=='none',`${label}: no visible focus indicator`);
-  if(process.env.PROOF_DIAGNOSTIC==='1') {
+  if(process.env.PROOF_DIAGNOSTIC==='1' && width===768) {
     await page.evaluate(title=>{ window.__vinceEvents=[]; for(const type of ['keydown','keyup','click','focusin','focusout']) document.addEventListener(type,e=>{if((type==='keydown'||type==='keyup') && e.key!=='Enter')return;window.__vinceEvents.push({type,key:e.key||null,tag:e.target?.tagName,expected:!!e.target?.textContent?.includes(title),trusted:e.isTrusted});},true); },longTitle);
     const snapshot=()=>page.evaluate(title=>({tag:document.activeElement?.tagName,expected:!!document.activeElement?.textContent?.includes(title),focusVisible:!!document.activeElement?.matches(':focus-visible'),hasFocus:document.hasFocus(),detail:[...document.querySelectorAll('h1,h2,h3,h4')].some(e=>e.textContent===title && e.getClientRects().length>0),events:window.__vinceEvents.slice()}),longTitle);
     const before=await snapshot();
@@ -173,6 +173,7 @@ async function exercise(page,width,label=`width-${width}`) {
     receipt.redaction.selector='passed';save();
     const ids=xdo('search','--onlyvisible','--name','Verification').split('\n').filter(Boolean);ensure(ids.length>0,'Chromium X11 window not found');const windowId=ids[ids.length-1];xdo('windowfocus','--sync',windowId);
     if(process.env.PROOF_DIAGNOSTIC==='1') {
+      for(const width of [1920,1280]) { await resize(page,windowId,width);await exercise(page,width); }
       await resize(page,windowId,768);
       await exercise(page,768,'diagnostic-full-page');
       await exercise(page,768,'diagnostic-viewport');
