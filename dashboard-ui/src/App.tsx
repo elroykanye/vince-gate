@@ -601,7 +601,7 @@ function App() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="-ml-2 mb-2 lg:hidden"
+                      className="-ml-2 mb-2 min-h-11 lg:hidden"
                       onClick={showTasks}
                     >
                       <ArrowLeft /> All tasks
