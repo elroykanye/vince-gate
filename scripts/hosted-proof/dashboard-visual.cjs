@@ -107,6 +107,18 @@ async function exercise(page,width,label=`width-${width}`) {
   ensure(navigated,`${width}: keyboard did not focus long-title task visibly`);
   const focusStyle=await page.evaluate(()=>{const s=getComputedStyle(document.activeElement);return {style:s.outlineStyle,width:parseFloat(s.outlineWidth),color:s.outlineColor,shadow:s.boxShadow};});
   ensure((focusStyle.style!=='none' && focusStyle.width>0 && focusStyle.color!=='rgba(0, 0, 0, 0)') || focusStyle.shadow!=='none',`${label}: no visible focus indicator`);
+  if(process.env.PROOF_DIAGNOSTIC==='1') {
+    await page.evaluate(title=>{ window.__vinceEvents=[]; for(const type of ['keydown','keyup','click','focusin','focusout']) document.addEventListener(type,e=>{if((type==='keydown'||type==='keyup') && e.key!=='Enter')return;window.__vinceEvents.push({type,key:e.key||null,tag:e.target?.tagName,expected:!!e.target?.textContent?.includes(title),trusted:e.isTrusted});},true); },longTitle);
+    const snapshot=()=>page.evaluate(title=>({tag:document.activeElement?.tagName,expected:!!document.activeElement?.textContent?.includes(title),focusVisible:!!document.activeElement?.matches(':focus-visible'),hasFocus:document.hasFocus(),detail:[...document.querySelectorAll('h1,h2,h3,h4')].some(e=>e.textContent===title && e.getClientRects().length>0),events:window.__vinceEvents.slice()}),longTitle);
+    const before=await snapshot();
+    await page.screenshot({path:path.join(out,`${label}-focus.png`),fullPage:label==='diagnostic-full-page'});
+    const afterScreenshot=await snapshot();
+    await page.keyboard.press('Enter');await page.waitForTimeout(600);
+    const afterEnter=await snapshot();
+    await page.waitForTimeout(3000);const settled=await snapshot();
+    receipt.diagnostic=receipt.diagnostic||{};receipt.diagnostic[label]={before,afterScreenshot,afterEnter,settled};save();
+    return;
+  }
   await shot(page,`${label}-keyboard-focus.png`);
   await page.keyboard.press('Enter');
   await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});
@@ -160,6 +172,14 @@ async function exercise(page,width,label=`width-${width}`) {
     await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});
     receipt.redaction.selector='passed';save();
     const ids=xdo('search','--onlyvisible','--name','Verification').split('\n').filter(Boolean);ensure(ids.length>0,'Chromium X11 window not found');const windowId=ids[ids.length-1];xdo('windowfocus','--sync',windowId);
+    if(process.env.PROOF_DIAGNOSTIC==='1') {
+      await resize(page,windowId,768);
+      await exercise(page,768,'diagnostic-full-page');
+      await exercise(page,768,'diagnostic-viewport');
+      ensure(receipt.external_requests.length===0,'External page request attempted');
+      receipt.status='diagnosis_complete';
+      return;
+    }
     for(const width of [1920,1280,768,375,320]) { await resize(page,windowId,width);await exercise(page,width); }
     await resize(page,windowId,1280);await page.reload({waitUntil:'networkidle'});await page.getByRole('heading',{name:longTitle,exact:true}).waitFor({state:'visible'});await page.bringToFront();xdo('windowfocus','--sync',windowId);
     const before=await dimensions(page);ensure(before.innerWidth===1280 && Math.abs(before.visualScale-1)<0.01,'Zoom baseline is not 1280 CSS px at page scale 1');
