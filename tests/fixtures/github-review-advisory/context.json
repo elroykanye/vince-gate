@@ -1,0 +1,14 @@
+{
+  "author_id": 11,
+  "authorized_reviewer_ids": [
+    22
+  ],
+  "candidate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "implementer_ids": [
+    11
+  ],
+  "pull_number": 7,
+  "repository": "fictional/demo",
+  "repository_id": 101,
+  "reviewer_id": 22
+}

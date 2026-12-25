@@ -309,6 +309,21 @@ def main(argv: list[str] | None = None) -> int:
     archive.add_argument("--repo", required=True, type=Path)
     archive.set_defaults(func=cmd_archive_task)
 
+    github = sub.add_parser("github-review-inspect", help="classify caller-supplied GitHub review claims")
+    github.add_argument("--snapshot", required=True, type=Path)
+    github.add_argument("--context", required=True, type=Path)
+    def run_github_review(args):
+        sys.path.insert(0, str(ROOT))
+        from scripts.github_review_intake import classify
+        from scripts.portable_cli import read_json
+        try:
+            result = classify(read_json(args.snapshot), read_json(args.context))
+        except (OSError, ValueError, UnicodeError, RecursionError):
+            result = {"status": "unverified", "reason": "unavailable"}
+        emit(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        return 0 if result.get("status") == "unverified_provenance" else 1
+    github.set_defaults(func=run_github_review)
+
     handoff = sub.add_parser("handoff-inspect", help="inspect caller-supplied offline handoff claims")
     handoff.add_argument("--bundle", required=True, type=Path)
     handoff.add_argument("--context", required=True, type=Path)

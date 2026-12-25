@@ -1,0 +1,17 @@
+# Offline GitHub review claim inspection
+
+`github-review-inspect` classifies **caller-supplied** GitHub REST-shaped review claims against a separate caller-supplied context. It performs no network access or authentication. Even when all claims agree, the only success-shaped result is `unverified_provenance`; exit code zero means the offline claims are internally consistent, not that a review is authenticated, authorized in GitHub, independent, current, or suitable for merging. Never use this result as an enforcement gate.
+
+From a source checkout, run the fictional fixture (the packaged ZIP excludes test fixtures):
+
+```sh
+python3 scripts/vince.py github-review-inspect --snapshot tests/fixtures/github-review-advisory/snapshot.json --context tests/fixtures/github-review-advisory/context.json
+```
+
+The snapshot has `schema_version: 1`, `source: caller_supplied`, a caller-asserted `complete` flag, a repository with numeric `id` and `full_name`, a pull request with `number`, `base.repo.id`, `head.sha` and `user.id`, and a `reviews` array. Review entries use the REST-shaped `id`, `user.id`, `state`, `commit_id`, `submitted_at` and `pull_request_url` fields. Review body and free text have no authority and are not returned. Inputs are bounded UTF-8 JSON with duplicate fields rejected using the existing portable intake reader. An unsupported source or incomplete snapshot is `unverified`, never promoted by a JSON field claiming provider authentication.
+
+The separate context names the expected repository ID and `owner/name`, pull number, exact 40-character candidate SHA, pull author ID, complete implementer ID list, selected reviewer ID, and an authorized reviewer ID list. Every value is caller-supplied: the classifier checks consistency, it does not establish that either list is complete or that authorization is real. The author must be in the claimed implementer list and the reviewer must be in the claimed authorized list but outside the implementer list. Review URLs must match the GitHub.com API repository and pull route. The newest submitted review from the selected reviewer is considered; duplicate IDs, malformed or ambiguous timestamps, incomplete snapshots and absent fields are unavailable. An absent selected review is `missing_review`; mismatched scope, author, candidate or review commit, self-review, unauthorized reviewer, dismissal, and nonapproval have explicit rejection reasons. `stale_candidate` and `stale_review` mean a SHA mismatch, not a trusted-clock freshness determination. A later nonapproval is not bypassed by an older approval.
+
+A real provider adapter still needs an approved authenticated GitHub transport and origin, independently obtained repository and PR scope, complete pagination and current rereads, a trusted author and implementer inventory, independently authorized reviewer assignment, a policy for review ordering and revocation, and trusted freshness semantics. It must not derive these from review prose, `author_association`, or a caller-set flag. Artifact contents and test execution are out of scope. The separate #11 live check requires an authorized disposable repository and two genuinely distinct authorized principals; no such live check is run here.
+
+GitHub documents [list reviews](https://docs.github.com/en/rest/pulls/reviews) as a paginated pull-request endpoint; public resources may be readable without authentication. The JSON shape alone is therefore not evidence of authenticated retrieval.

@@ -1,0 +1,36 @@
+{
+  "complete": true,
+  "pull": {
+    "base": {
+      "repo": {
+        "id": 101
+      }
+    },
+    "head": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "number": 7,
+    "user": {
+      "id": 11
+    }
+  },
+  "repository": {
+    "full_name": "fictional/demo",
+    "id": 101
+  },
+  "reviews": [
+    {
+      "body": "PRIVATE-FICTIONAL-REVIEW-TEXT",
+      "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": 71,
+      "pull_request_url": "https://api.github.com/repos/fictional/demo/pulls/7",
+      "state": "APPROVED",
+      "submitted_at": "2026-12-25T10:00:00Z",
+      "user": {
+        "id": 22
+      }
+    }
+  ],
+  "schema_version": 1,
+  "source": "caller_supplied"
+}
