@@ -1,8 +1,13 @@
 """Local, advisory, read-only workspace dashboard."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import os
 import re
+import stat
+from datetime import datetime, timezone
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,46 +18,124 @@ import resume
 STATUSES = {'PROVEN', 'NOT-PROVEN', 'RED', 'GREEN', 'TAMPER-PASSED', 'BLOCKED'}
 
 
-def model(workspace: Path) -> dict:
-    root = workspace.resolve()
-    active = root / '.vince' / 'tasks' / 'active'
-    result = {'schema_version': 1, 'state': 'ok', 'tasks': [], 'privacy': 'Task labels are anonymous. Requirements, commands, notes and paths are withheld.'}
+MAX_LEDGER_BYTES = 1024 * 1024
+
+
+def identity_key() -> bytes:
+    """Persist a user-private key outside all workspace records."""
+    state = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local' / 'state')) / 'vince-dashboard'
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key_path = state / 'identity.key'
+    flags = os.O_RDONLY | os.O_NOFOLLOW
     try:
-        if not active.exists():
-            result['state'] = 'empty'
-            return result
-        if not active.resolve().is_relative_to(root) or not active.is_dir():
-            result['state'] = 'error'
-            return result
-        entries = sorted(active.iterdir(), key=lambda p: p.name)
+        fd = os.open(key_path, flags)
+    except FileNotFoundError:
+        try:
+            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            fd = os.open(key_path, flags)
+        else:
+            try:
+                key = os.urandom(32)
+                if os.write(fd, key) != len(key):
+                    raise OSError('incomplete identity key')
+                return key
+            finally:
+                os.close(fd)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+            raise OSError('identity key is not a private regular file')
+        key = os.read(fd, 33)
+        if len(key) != 32:
+            raise OSError('invalid identity key')
+        return key
+    finally:
+        os.close(fd)
+
+
+def task_id(key: bytes, root: Path, name: str) -> str:
+    message = os.fsencode(str(root)) + b'\0' + os.fsencode(name)
+    return hmac.new(key, message, hashlib.sha256).hexdigest()[:24]
+
+
+def model(workspace: Path, key: bytes) -> dict:
+    root = workspace.resolve()
+    result = {'schema_version': 1, 'state': 'ok', 'tasks': [], 'privacy': 'Task labels are anonymous. Requirements, commands, notes and paths are withheld.'}
+    dirs = []
+    try:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        dirs.append(fd)
+        for component in ('.vince', 'tasks', 'active'):
+            fd = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            dirs.append(fd)
+        names = sorted(os.listdir(fd))
+        active_fd = fd
+    except FileNotFoundError:
+        for item in dirs: os.close(item)
+        result['state'] = 'empty'
+        return result
     except OSError:
+        for item in dirs: os.close(item)
         result['state'] = 'error'
         return result
-    for entry in entries:
-        try:
-            if entry.is_symlink() or not entry.is_dir() or not entry.resolve().is_relative_to(active.resolve()):
+    for item in dirs[:-1]:
+        os.close(item)
+    try:
+        for name in names:
+            ident = task_id(key, root, name)
+            base = {'id': ident, 'label': 'Task ' + ident, 'state': 'error', 'criteria': [], 'gap_count': None, 'recorded_review': None, 'review_source': 'Unavailable', 'recorded_revision': None, 'revision_source': 'Unavailable', 'timestamp': None, 'timestamp_source': 'Unavailable'}
+            task_fd = ledger_fd = None
+            try:
+                task_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=active_fd)
+                try:
+                    ledger_fd = os.open('verification-ledger.md', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=task_fd)
+                except FileNotFoundError:
+                    continue
+                info = os.fstat(ledger_fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_LEDGER_BYTES:
+                    raise ValueError('invalid ledger')
+                with os.fdopen(ledger_fd, 'rb') as stream:
+                    ledger_fd = None
+                    content = stream.read(MAX_LEDGER_BYTES + 1)
+                if len(content) > MAX_LEDGER_BYTES:
+                    raise ValueError('oversized ledger')
+                a = resume.analyse_text(root, content.decode('utf-8'))
+                projected = resume.projection(a)
+                rows = []
+                for row in a['rows']:
+                    status = row['status'] if row['status'] in STATUSES else 'UNAVAILABLE'
+                    identifier = row['id'].upper() if re.fullmatch(r'(?:AC|DOD)-[0-9]{1,6}', row['id'], re.I) else 'Criterion'
+                    rows.append({'id': identifier, 'status': status})
+                revision = None
+                for label in ('Candidate revision', 'Candidate SHA', 'Revision', 'Commit'):
+                    value = resume.header_value(a['text'], label).strip(' `')
+                    if re.fullmatch(r'[0-9a-fA-F]{40}', value):
+                        revision = value.lower()
+                        break
+                stamp = resume.header_value(a['text'], 'Event timestamp').strip(' `')
+                timestamp = None
+                if re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})', stamp):
+                    try:
+                        timestamp = datetime.fromisoformat(stamp.replace('Z', '+00:00')).isoformat()
+                    except ValueError:
+                        pass
+                source = 'Recorded event timestamp in ledger' if timestamp else 'Filesystem ledger last modified (fallback; not an event time)'
+                if not timestamp:
+                    timestamp = datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()
+                base.update(state=projected['status'], criteria=rows, gap_count=projected['gap_count'], recorded_review=projected['recorded_review'], review_source='Ledger header; not independently verified' if projected['recorded_review'] else 'Unavailable', recorded_revision=revision, revision_source='Ledger header' if revision else 'Unavailable', timestamp=timestamp, timestamp_source=source)
+            except NotADirectoryError:
                 continue
-            ledger = entry / 'verification-ledger.md'
-            if ledger.is_symlink() or not ledger.resolve().is_relative_to(entry.resolve()):
-                continue
-            if not ledger.exists():
-                continue
-            a = resume.analyse(entry)
-            rows = []
-            for row in a['rows']:
-                status = row['status'] if row['status'] in STATUSES else 'UNAVAILABLE'
-                identifier = row['id'].upper() if re.fullmatch(r'(?:AC|DOD)-[0-9]{1,6}', row['id'], re.I) else 'Criterion'
-                rows.append({'id': identifier, 'status': status})
-            projected = resume.projection(a)
-            revision = None
-            for label in ('Candidate revision', 'Candidate SHA', 'Revision', 'Commit'):
-                value = resume.header_value(a['text'], label).strip(' `')
-                if re.fullmatch(r'[0-9a-fA-F]{40}', value):
-                    revision = value.lower()
-                    break
-            result['tasks'].append({'label': f"Task {len(result['tasks']) + 1}", 'state': projected['status'], 'criteria': rows, 'gap_count': projected['gap_count'], 'recorded_review': projected['recorded_review'], 'review_source': 'Ledger header; not independently verified', 'recorded_revision': revision, 'revision_source': 'Ledger header' if revision else 'Unavailable', 'timestamp': None, 'timestamp_source': 'Unavailable'})
-        except (OSError, UnicodeError, ValueError):
-            result['tasks'].append({'label': f"Task {len(result['tasks']) + 1}", 'state': 'error', 'criteria': [], 'gap_count': None, 'recorded_review': None, 'review_source': 'Unavailable', 'recorded_revision': None, 'revision_source': 'Unavailable', 'timestamp': None, 'timestamp_source': 'Unavailable'})
+            except (OSError, UnicodeError, ValueError, OverflowError):
+                pass
+            finally:
+                if ledger_fd is not None:
+                    os.close(ledger_fd)
+                if task_fd is not None:
+                    os.close(task_fd)
+            result['tasks'].append(base)
+    finally:
+        os.close(active_fd)
     if not result['tasks']:
         result['state'] = 'empty'
     return result
@@ -69,6 +152,11 @@ def serve(workspace: Path, port: int, open_browser: bool = False) -> int:
     if not workspace.is_dir():
         print('Workspace is not an accessible directory.')
         return 2
+    try:
+        key = identity_key()
+    except OSError:
+        print('Cannot access a private dashboard identity key.')
+        return 2
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             # Reject DNS rebinding and paths outside the two fixed routes.
@@ -78,7 +166,7 @@ def serve(workspace: Path, port: int, open_browser: bool = False) -> int:
             if path == '/':
                 body, kind = HTML.encode(), 'text/html; charset=utf-8'
             elif path == '/api/status':
-                body, kind = json.dumps(model(workspace)).encode(), 'application/json; charset=utf-8'
+                body, kind = json.dumps(model(workspace, key)).encode(), 'application/json; charset=utf-8'
             else:
                 self.send_error(404); return
             self.send_response(200)
