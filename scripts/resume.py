@@ -19,6 +19,7 @@ Exit codes: 0 sufficient, 1 gaps found, 2 no ledger.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -40,7 +41,7 @@ def find_task(root: Path) -> Path | None:
 
 
 def header_value(text: str, label: str) -> str:
-    m = re.search(rf"^\s*{re.escape(label)}\s*:\s*(.+)$", text, re.M | re.I)
+    m = re.search(rf"^[^\S\r\n]*{re.escape(label)}[^\S\r\n]*:[^\S\r\n]*([^\r\n]+)\r?$", text, re.M | re.I)
     return m.group(1).strip() if m else ""
 
 
@@ -103,18 +104,40 @@ def analyse(task: Path) -> dict:
                        or [None, ""])[1] if re.search(r"^##\s*Resume", text, re.M | re.I) else ""}
 
 
+def projection(a: dict) -> dict:
+    """Versioned redacted handoff status; unknown criterion statuses fail closed."""
+    rows, gaps = a["rows"], a["gaps"]
+    unknown = sum(r["status"] not in (PROVEN, *OPEN_STATUSES) for r in rows)
+    gap_count = len(gaps) + unknown
+    verdict = header_value(a["text"], "Reviewer verdict")
+    match = re.fullmatch(r"(PASS|FAIL)(?:\s*\([^\n]*\))?", verdict, re.I)
+    return {
+        "schema_version": 1,
+        "status": "incomplete" if gap_count else "resumable",
+        "criteria_total": len(rows),
+        "criteria_proven": sum(r["status"] == PROVEN for r in rows),
+        "gap_count": gap_count,
+        "recorded_review": match[1].upper() if match else None,
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="resume.py", description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--task", help="task directory containing verification-ledger.md")
     g.add_argument("--root", help="task root; picks the most recently touched active task")
-    ap.add_argument("--check", action="store_true", help="sufficiency verdict only")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true", help="portable, redacted handoff status")
+    mode.add_argument("--check", action="store_true", help="sufficiency verdict only")
     args = ap.parse_args(argv)
 
     task = Path(args.task).expanduser().resolve() if args.task else \
         find_task(Path(args.root).expanduser().resolve())
     if not task or not (task / "verification-ledger.md").is_file():
-        print("error: no verification-ledger.md found", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"schema_version": 1, "status": "missing_ledger"}))
+        else:
+            print("error: no verification-ledger.md found", file=sys.stderr)
         return 2
 
     a = analyse(task)
@@ -122,6 +145,11 @@ def main(argv=None) -> int:
     done = [r for r in rows if r["status"].startswith(PROVEN)]
     open_ = [r for r in rows if not r["status"].startswith(PROVEN)]
     live = [r for r in res if r["torn_down"] not in ("yes", "y", "done", "removed")]
+
+    if args.json:
+        projected = projection(a)
+        print(json.dumps(projected, sort_keys=True))
+        return 1 if projected["gap_count"] else 0
 
     if not args.check:
         print(f"RESUME BRIEFING - {task.name}")
