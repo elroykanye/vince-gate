@@ -62,6 +62,7 @@ jobs:
           ref: add89186119cc46cd978712b65899f85f5288adb
           path: candidate
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 2c54a934a2b1ae827103b2c033bb7d78c9f63b2f
