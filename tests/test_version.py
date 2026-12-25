@@ -7,12 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VersionTests(unittest.TestCase):
-    def test_release_version_is_0_15_1(self):
-        self.assertEqual("0.15.1", (ROOT / "VERSION").read_text(encoding="utf-8").strip())
+    def test_release_version_is_0_15_2(self):
+        self.assertEqual("0.15.2", (ROOT / "VERSION").read_text(encoding="utf-8").strip())
         plugin = json.loads(
             (ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         )
-        self.assertEqual("0.15.1", plugin["version"])
+        self.assertEqual("0.15.2", plugin["version"])
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## v0.14.0 — 2026-09-12", changelog)
         self.assertIn("progressive disclosure", changelog.lower())

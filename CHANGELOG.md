@@ -6,6 +6,15 @@ silently claiming to be a release.
 
 See [INSTALL.md](INSTALL.md#versions) for upgrading, pinning and rolling back.
 
+## v0.15.2 — 2026-12-25
+
+- Adds an offline portable handoff inspector that checks caller-supplied review and evidence
+  claims against expected revisions and policy. Consistent claims remain `unverified_provenance`;
+  the command does not authenticate reviewers, verify artifact bytes or authorize a merge.
+- Marks unknown criterion statuses incomplete in the JSON resume projection.
+- Expands test coverage for optional review-manifest validation boundaries. The dashboard and
+  provider-authenticated review are not included in this release.
+
 ## v0.15.1 — 2026-10-30
 
 - Makes the Git source native-install-ready by shipping generated per-skill shared references;
