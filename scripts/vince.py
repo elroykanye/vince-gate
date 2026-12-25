@@ -309,6 +309,20 @@ def main(argv: list[str] | None = None) -> int:
     archive.add_argument("--repo", required=True, type=Path)
     archive.set_defaults(func=cmd_archive_task)
 
+    handoff = sub.add_parser("handoff-inspect", help="inspect caller-supplied offline handoff claims")
+    handoff.add_argument("--bundle", required=True, type=Path)
+    handoff.add_argument("--context", required=True, type=Path)
+    def run_handoff(args):
+        sys.path.insert(0, str(ROOT))
+        from scripts.portable_cli import inspect_portable, read_json
+        try:
+            result = inspect_portable(read_json(args.bundle), read_json(args.context))
+        except (OSError, ValueError, UnicodeError, RecursionError):
+            result = {"status": "rejected", "reason": "invalid_input"}
+        emit(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        return 0 if result.get("status") == "unverified_provenance" else 1
+    handoff.set_defaults(func=run_handoff)
+
     args = parser.parse_args(argv)
     return args.func(args)
 
