@@ -6,6 +6,15 @@ silently claiming to be a release.
 
 See [INSTALL.md](INSTALL.md#versions) for upgrading, pinning and rolling back.
 
+## v0.16.0 — Unreleased
+
+- Adds a Linux-only local advisory dashboard with bounded ledger reads, opaque task identifiers,
+  redacted status and labelled revision, verdict and timestamp provenance.
+- Adds a versioned redacted resume projection and offline advisory evidence prototypes. These
+  do not establish independent reviewer identity, authorize a merge or enable required checks.
+- Preserves the original local evidence prototype history for review. Provider qualification,
+  cross-context pilot, rollout approval and release validation remain open.
+
 ## v0.15.1 — 2026-10-30
 
 - Makes the Git source native-install-ready by shipping generated per-skill shared references;
