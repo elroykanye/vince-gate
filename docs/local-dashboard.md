@@ -8,7 +8,7 @@ The interface returns stable workspace-scoped opaque task identifiers, restricte
 
 The server binds IPv4 loopback only, serves no external assets, rejects unexpected Host headers, and does not accept a workspace path over HTTP. It is intended for a trusted local machine, not a multi-user security boundary. Stop the process when the preview is no longer needed.
 
-Only regular, singly linked UTF-8 ledger files up to 1 MiB are accepted. Invalid, oversized, linked, and unreadable ledger records appear as errors without their content; symlinked workspace directories are rejected.
+Only regular, singly linked UTF-8 ledger files up to 1 MiB are accepted. Invalid, oversized, linked, and unreadable ledger records appear as errors without their content. An explicitly selected workspace root is resolved at launch; symlinks in its `.vince/tasks/active` path, task directories, and ledger files are rejected.
 
 The React, Tailwind and shadcn/ui production assets are bundled with Vince; Node and an internet connection are not needed to run the dashboard. To rebuild the assets from source, use Node supported by Vite, run `npm ci` and `npm run build` in `dashboard-ui/`, and commit the resulting `assets/dashboard/` files. By default the view hides requirement text. An explicit readable-workspace opt-in can show filtered supported criterion labels. Independent criterion evidence and review/check history are unavailable; the view labels those limits instead of inferring them.
 
