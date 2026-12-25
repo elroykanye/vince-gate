@@ -1,9 +1,5 @@
 # vince-gate
 
-## Local advisory dashboard
-
-On Linux with Python 3.11+, run `python3 scripts/vince.py dashboard --workspace /path/to/workspace` to inspect redacted local ledger status. The preview is advisory; a recorded verdict is not an independent exact-revision review. See [the dashboard guide](docs/local-dashboard.md) for privacy, supported platforms, and limitations.
-
 ## Native Codex plugin
 
 Requires Python 3.11+ and Git. Register the **one stable marketplace** once:
