@@ -79,6 +79,11 @@ def resources(text: str):
 def analyse(task: Path) -> dict:
     led = task / "verification-ledger.md"
     text = led.read_text(encoding="utf-8", errors="replace")
+    return analyse_text(task, text)
+
+
+def analyse_text(task: Path, text: str) -> dict:
+    """Analyse already-read ledger text without reopening the file."""
     rows = contract_rows(text)
     res = resources(text)
 
