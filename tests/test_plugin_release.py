@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PluginReleaseTests(unittest.TestCase):
+    def test_release_guide_smoke_uses_current_candidate_version(self):
+        guide = (ROOT / 'docs/plugin.md').read_text(encoding='utf-8')
+        self.assertIn('vince-gate-$(cat VERSION).zip', guide)
+        self.assertIn('0.15.1 as an example of an existing published release', guide)
+
     def test_manifests_and_release_identity(self):
         version = (ROOT / "VERSION").read_text().strip()
         self.assertEqual("0.16.0", version)

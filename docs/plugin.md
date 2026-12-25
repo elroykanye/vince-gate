@@ -57,7 +57,8 @@ customizations before any migration. Existing project profiles/tasks remain outs
 
 ## Optional offline/local ZIP installation
 
-Download `vince-gate-0.15.1.zip` and `SHA256SUMS` from the GitHub release. Verify the checksum,
+The following uses 0.15.1 as an example of an existing published release. Download its
+`vince-gate-0.15.1.zip` and `SHA256SUMS` from GitHub. Verify the checksum,
 extract to a stable local folder, then register that folder as a local marketplace:
 
 ```sh
@@ -123,8 +124,8 @@ Build and smoke-test the package from source:
 python3 -m unittest discover -v
 python3 scripts/package_plugin.py --sync-shared
 python3 scripts/package_plugin.py --output /tmp/vince-dist
-python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.1.zip
-python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-0.15.1.zip --codex codex
+python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-$(cat VERSION).zip
+python3 scripts/plugin_smoke.py --package /tmp/vince-dist/vince-gate-$(cat VERSION).zip --codex codex
 python3 scripts/plugin_lifecycle_smoke.py --codex codex
 ```
 
